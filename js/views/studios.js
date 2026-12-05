@@ -493,38 +493,6 @@ function renderAnnualRankingList() {
     });
 }
 
-function renderFavoritesView() {
-    const container = document.getElementById('favoritesRankingList');
-    document.getElementById('favCounterBadge').innerText = `${_favoritesRanking.length} Series Únicas`;
-    container.innerHTML = '';
-    document.getElementById('favoritesLoader').style.display = 'none';
-    document.getElementById('favoritesContent').style.display = 'block';
-    if (_favoritesRanking.length === 0) {
-        container.innerHTML = emptyStateHTML({
-            art: 'heart',
-            title: 'Aún no tienes favoritos',
-            text: 'Escribe tus series favoritas en la pestaña FAVS de tu Google Sheets y aparecerán aquí con portada grande.',
-            actions: [{ label: '↻ Volver a cargar', onclick: 'initFavoritesDataFetch(true)' }]
-        });
-        return;
-    }
-
-    _favoritesRanking.forEach((favItem, index) => {
-        const currentRank = index + 1;
-        let metalTierClass = 'fav-bronze';
-        if (currentRank <= 10) metalTierClass = 'fav-gold';
-        else if (currentRank <= 20) metalTierClass = 'fav-silver';
-        const imgId = `fav-poster-img-${favItem.id}`,
-            card = document.createElement('div');
-        card.className = `fav-item ${metalTierClass}`;
-        card.innerHTML = `<div class="fav-badge-rank">${currentRank}</div><div class="img-container" style="width: 100px; height: 145px; border-radius: 12px; box-shadow: 0 6px 16px rgba(0,0,0,0.6);"><img id="${imgId}" data-type="anime" data-title="${esc(favItem.name)}" alt="" class="img-thumb" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='145'><rect width='100' height='145' fill='%23111122'/></svg>"></div><div class="fav-title-text" title="${esc(favItem.name)}">${esc(favItem.name)}</div>`;
-        container.appendChild(card);
-
-        const imgEl = document.getElementById(imgId);
-        if (imgEl) globalImageObserver.observe(imgEl);
-    });
-}
-
 function openTierlistModal() {
     const header = document.querySelector('#tierlistCaptureTarget .tierlist-canvas-header');
     if (header)

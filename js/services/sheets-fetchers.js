@@ -109,27 +109,6 @@ function initMasterDataFetch(callbackSuccess) {
     });
 }
 
-function initFavoritesDataFetch(forceRefresh = false) {
-    if (_favsRawData.length > 0 && !forceRefresh) {
-        renderFavoritesView();
-        return;
-    }
-
-    document.getElementById('favoritesLoader').style.display = 'block';
-    document.getElementById('favoritesContent').style.display = 'none';
-
-    sheetsReadOnce('favs', 'FAVS')
-        .then(data => {
-            _favsRawData = data;
-            processFavoritesData();
-            renderFavoritesView();
-        })
-        .catch(err => {
-            document.getElementById('favoritesLoader').style.display = 'none';
-            showViewError(`No se pudo cargar la hoja FAVS. ${err.message}`);
-        });
-}
-
 function initMangaDataFetch(forceRefresh = false, callbackSuccess = null) {
     if (_mangaData.length > 0 && !forceRefresh) {
         if (callbackSuccess) callbackSuccess();

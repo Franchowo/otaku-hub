@@ -38,6 +38,11 @@ const PLAN = [
 (async () => {
     const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+    // Reloj fijado a mediodía: "ahora + 3 h" cae siempre en el mismo día,
+    // sea cual sea la hora a la que se ejecute la prueba.
+    const fakeNoon = new Date();
+    fakeNoon.setHours(12, 0, 0, 0);
+    await context.clock.setSystemTime(fakeNoon);
     const page = await context.newPage();
     const posts = [],
         anilist = [];
@@ -75,7 +80,7 @@ const PLAN = [
         anilist.push({ query, variables });
         let data = {};
         if (query.includes('airingSchedules')) {
-            const now = Math.floor(Date.now() / 1000);
+            const now = Math.floor(fakeNoon.getTime() / 1000);
             data = {
                 Page: {
                     airingSchedules: [
@@ -262,9 +267,9 @@ const PLAN = [
     await page.waitForSelector('.achv', { timeout: 15000 });
     const achv = await page.$$eval('.achv-name', e => e.map(x => x.textContent));
     check(
-        'Logros: 23 logros en 4 categorías (21 con barra de progreso)',
-        achv.length === 23 &&
-            (await page.$$('.achv-meter')).length === 21 &&
+        'Logros: 22 logros en 4 categorías (20 con barra de progreso)',
+        achv.length === 22 &&
+            (await page.$$('.achv-meter')).length === 20 &&
             (await page.$$eval('#insightsContent section:last-of-type h4', e => e.map(x => x.textContent.split(' ')[0]).join(','))) ===
                 'Colección,Constancia,Criterio,Herramientas'
     );

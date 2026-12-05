@@ -290,14 +290,6 @@ function computeAchievements(items, extras = {}) {
             value: count(all, a => parseInt(a.year, 10) === thisYear),
             goal: 10
         },
-        {
-            cat: 'Colección',
-            icon: '💯',
-            name: 'Salón de la fama',
-            desc: 'TOP 150 completo',
-            value: readStoredJSON('saved_top150_data', []).length,
-            goal: 150
-        },
         // Constancia
         { cat: 'Constancia', icon: '🏢', name: 'Fiel a un estudio', desc: '15 animes del mismo estudio', value: maxOf(studios), goal: 15 },
         {

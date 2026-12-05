@@ -49,12 +49,10 @@ const VIEWS = [
     'mangaFormView',
     'detailView',
     'mangaLibraryView',
-    'favoritesView',
     'statsView',
     'insightsView',
     'timeMachineView',
     'studiosView',
-    'top150View',
     'annualRankingView',
     'rankerView',
     'planificadorView',
@@ -200,7 +198,6 @@ function audit() {
         for (const v of VIEWS) {
             await page.evaluate(id => switchView(id), v);
             await page.waitForTimeout(700);
-            if (v === 'top150View') await page.evaluate(() => openTop150());
             const { failures: fails, measured, skipped } = await page.evaluate(audit);
             totalMeasured += measured;
             totalSkipped += skipped;

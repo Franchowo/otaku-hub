@@ -1,31 +1,4 @@
 // --- FUNCIONES DE SINCRONIZACIÓN EN LA NUBE ---
-function initTop150Fetch() {
-    const btnStart = document.querySelector('#top150ClosedState .btn-start');
-    const origText = btnStart.innerText;
-    btnStart.innerText = 'Sincronizando de Sheets... ⏳';
-    btnStart.disabled = true;
-
-    sheetsReadOnce('top150', 'TOP_150')
-        .then(data => {
-            if (data.length > 0) {
-                _savedTop150 = data.map(i => ({
-                    id: i.id || Date.now() + Math.random(),
-                    name: i.name || i.title || i.anime,
-                    score: i.score
-                }));
-                localStorage.setItem('saved_top150_data', JSON.stringify(_savedTop150));
-            }
-        })
-        .catch(err => {
-            // Sin nube se trabaja con la copia local; solo avisamos en consola.
-            console.warn('TOP 150: se usa la copia local.', err);
-        })
-        .finally(() => {
-            btnStart.innerText = origText;
-            btnStart.disabled = false;
-        });
-}
-
 function initAnnualRankingFetch(callback) {
     sheetsReadOnce('annual', 'RANKING_ANUAL')
         .then(data => {

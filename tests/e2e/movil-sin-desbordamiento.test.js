@@ -55,9 +55,7 @@ const MASTER = Array.from({ length: 8 }, (_, i) => ({
         'insightsView',
         'timeMachineView',
         'studiosView',
-        'top150View',
         'annualRankingView',
-        'favoritesView',
         'rankerView',
         'recommendationsView',
         'calificadorView',
@@ -67,9 +65,6 @@ const MASTER = Array.from({ length: 8 }, (_, i) => ({
     for (const v of views) {
         await page.evaluate(v => switchView(v), v);
         await page.waitForTimeout(700);
-        if (v === 'top150View') {
-            await page.evaluate(() => openTop150());
-        }
         const r = await page.evaluate(() => {
             const W = document.documentElement.clientWidth;
             const offenders = [];

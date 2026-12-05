@@ -4,7 +4,7 @@
 // Sustituye al arrastrar-y-soltar nativo de HTML5, que no funciona en
 // pantallas táctiles. Usa Pointer Events sobre el asa (⋮⋮):
 // - Arrastrar el asa mueve el elemento; cerca del borde de la pantalla la
-//   página se desplaza sola (imprescindible en el TOP 150 en el móvil).
+//   página se desplaza sola (útil en listas largas en el móvil).
 // - Con el asa enfocada, ↑/↓ mueven el elemento una posición.
 // makeSortable(container, { itemSelector, handleSelector, onMove(from, to) })
 // onMove debe actualizar los datos y volver a pintar la lista.

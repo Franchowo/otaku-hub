@@ -45,7 +45,7 @@ otaku-hub/
 │   │   ├── anilist-link.js    # Vincular obras registradas con su ID de AniList
 │   │   ├── anime-meta.js      # Géneros y media mundial de tus obras (caché 7 días)
 │   │   ├── sheets-fetchers.js # Lecturas maestras desde Sheets
-│   │   └── cloud-sync.js      # TOP 150, ranking anual, calificador (Sheets)
+│   │   └── cloud-sync.js      # Ranking anual, calificador (Sheets)
 │   └── views/                 # Lógica de cada pestaña
 │       ├── forms.js           # Registrar anime/manga
 │       ├── stats.js           # Panel analítico, detalle, librería, cápsula

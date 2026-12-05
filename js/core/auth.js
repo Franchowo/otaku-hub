@@ -267,7 +267,6 @@ function forgetLocalData() {
     if (typeof _masterData !== 'undefined') {
         _masterData = [];
         _mangaData = [];
-        _favsRawData = [];
     }
 }
 
