@@ -139,31 +139,6 @@ function renderTimeMachine(year) {
     });
 }
 
-function processFavoritesData() {
-    _favoritesRanking = [];
-    _favsRawData.forEach((item, idx) => {
-        let name = '';
-        for (let key in item) {
-            let normalizedKey = key.toLowerCase().replace(/[\s_-]/g, '');
-            if (normalizedKey === 'favanime' || normalizedKey === 'anime' || normalizedKey === 'title' || normalizedKey === 'fav') {
-                name = item[key];
-                break;
-            }
-        }
-        if (!name) {
-            for (let key in item) {
-                if (key.toLowerCase() !== 'top' && typeof item[key] === 'string' && item[key].length > 0) {
-                    name = item[key];
-                    break;
-                }
-            }
-        }
-        if (name && name.trim()) {
-            _favoritesRanking.push({ id: 'fav-' + idx + '-' + Math.random(), name: name.trim() });
-        }
-    });
-}
-
 // "Recargar" a mano: siempre desde Sheets, sin la copia local.
 function reloadStatsData() {
     invalidateList('master');
@@ -176,8 +151,6 @@ function reloadStatsData() {
         initMangaDataFetch(true);
     } else if (activeView === 'annualRankingView') {
         initMasterDataFetch(() => initAnnualRankingFetch(() => renderAnnualRankingView()));
-    } else if (activeView === 'favoritesView') {
-        initFavoritesDataFetch(true);
     } else if (activeView === 'timeMachineView') {
         invalidateList('manga');
         initTimeMachineDataFetch();

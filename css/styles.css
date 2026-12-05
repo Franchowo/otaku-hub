@@ -879,7 +879,6 @@ button.main-btn:hover,
 .list-item:hover .img-thumb,
 .anime-poster-card:hover .img-thumb,
 .draggable-item:hover .img-thumb,
-.fav-item:hover .img-thumb,
 .detail-card:hover .img-thumb {
     transform: scale(1.15) translateY(-2px);
     box-shadow: 0 8px 20px rgba(0, 240, 255, 0.3);
@@ -1840,95 +1839,6 @@ tr:hover td {
 .btn-remove-item:hover {
     color: var(--neon-red);
     background: rgba(255, 0, 51, 0.1);
-}
-
-/* --- ARQUITECTURA VISUAL: LISTA FAVORITOS DESDE HOJA "FAVS" --- */
-.fav-list-container {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 15px;
-}
-.fav-item {
-    display: flex;
-    align-items: center;
-    gap: 22px;
-    background: rgba(var(--fg-rgb), 0.01);
-    border: 1px solid var(--glass-border);
-    padding: 18px 26px;
-    border-radius: 18px;
-    cursor: default;
-    position: relative;
-    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-    user-select: none;
-}
-
-.fav-badge-rank {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 900;
-    font-size: 1.2rem;
-    flex-shrink: 0;
-    font-family: var(--font-sans);
-}
-.fav-title-text {
-    flex-grow: 1;
-    font-weight: 700;
-    font-size: 1.2rem;
-    letter-spacing: 0.5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.fav-gold {
-    border-color: var(--metal-gold);
-    background: linear-gradient(90deg, rgba(255, 215, 0, 0.03) 0%, rgba(var(--fg-rgb), 0.005) 100%);
-    box-shadow:
-        0 4px 20px rgba(0, 0, 0, 0.4),
-        0 0 15px rgba(255, 215, 0, 0.08);
-}
-.fav-gold .fav-badge-rank {
-    background: var(--metal-gold);
-    color: var(--on-accent);
-    box-shadow: 0 0 12px rgba(255, 215, 0, 0.4);
-}
-.fav-gold .fav-title-text {
-    color: var(--text-strong);
-    text-shadow: 0 0 10px rgba(255, 215, 0, 0.15);
-}
-
-.fav-silver {
-    border-color: var(--metal-silver);
-    background: linear-gradient(90deg, rgba(192, 192, 192, 0.02) 0%, rgba(var(--fg-rgb), 0.005) 100%);
-    box-shadow:
-        0 4px 15px rgba(0, 0, 0, 0.4),
-        0 0 10px rgba(192, 192, 192, 0.05);
-}
-.fav-silver .fav-badge-rank {
-    background: var(--metal-silver);
-    color: var(--on-accent);
-    box-shadow: 0 0 10px rgba(192, 192, 192, 0.3);
-}
-.fav-silver .fav-title-text {
-    color: #e2e8f0;
-}
-
-.fav-bronze {
-    border-color: var(--metal-bronze);
-    background: linear-gradient(90deg, rgba(205, 127, 50, 0.01) 0%, rgba(var(--fg-rgb), 0.002) 100%);
-}
-.fav-bronze .fav-badge-rank {
-    background: var(--metal-bronze);
-    color: var(--text-strong);
-    box-shadow: 0 0 8px rgba(205, 127, 50, 0.25);
-}
-.fav-bronze .fav-title-text {
-    color: #cbd5e1;
 }
 
 /* --- OVERLAY EXCLUSIVO TIERLIST CANVAS EXP --- */
@@ -3267,7 +3177,6 @@ button.top150-pos:hover {
     .list-item:hover .img-thumb,
     .anime-poster-card:hover .img-thumb,
     .draggable-item:hover .img-thumb,
-    .fav-item:hover .img-thumb,
     .detail-card:hover .img-thumb,
     .recom-card:hover .recom-card-img-container img,
     .plan-card:hover .plan-card-img img {
@@ -5168,7 +5077,7 @@ textarea {
 }
 
 /* Respuesta al pulsar: las tarjetas y botones se hunden un poco. */
-:is(.detail-card, .anime-poster-card, .recom-card, .hub-card, .tm-featured-card, .studio-work, .fav-item):active {
+:is(.detail-card, .anime-poster-card, .recom-card, .hub-card, .tm-featured-card, .studio-work):active {
     transform: scale(0.98);
     transition-duration: 0.08s;
 }

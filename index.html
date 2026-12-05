@@ -751,56 +751,6 @@
                 </div>
             </div>
 
-            <div id="favoritesView" class="view">
-                <h2>Lista Favoritos</h2>
-
-                <div id="favoritesLoader" class="loader" role="status" aria-live="polite">
-                    <span class="loader-text">Cargando tus favoritos…</span>
-                    <div class="skeleton-grid" aria-hidden="true">
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                    </div>
-                </div>
-
-                <div id="favoritesContent" style="display: none">
-                    <div class="panel-box ranking-annual-box">
-                        <div class="panel-header">
-                            <span>Bienvenido a tu colección de favoritos</span>
-                            <div style="display: flex; gap: 10px; align-items: center">
-                                <button class="chip-btn accent-cyan chip-btn--sm" onclick="initFavoritesDataFetch(true)">
-                                    🔄 Actualizar Lista
-                                </button>
-                                <span id="favCounterBadge" style="font-size: 0.75rem; color: var(--metal-gold); letter-spacing: 1px"
-                                    >0 Series Únicas</span
-                                >
-                            </div>
-                        </div>
-                        <p
-                            style="
-                                color: rgba(var(--fg-rgb), 0.6);
-                                font-size: 0.85rem;
-                                margin-top: -5px;
-                                margin-bottom: 20px;
-                                line-height: 1.4;
-                            "
-                        >
-                            Este listado se lee directamente en tiempo real de la pestaña <strong>"FAVS"</strong> de tu hoja de cálculo,
-                            respetando su orden exacto. El <strong>TOP 10</strong> se ilumina en Oro, del <strong>11 al 20</strong> en
-                            Plata, y del <strong>21 en adelante</strong> en Bronce. <br /><br />
-                            <strong style="color: var(--neon-cyan)">📌 Nota:</strong> Los animes que aparecen en esta pestaña reflejan
-                            agrupaciones globales de las series, es decir, integran todas sus temporadas de forma consolidada en un solo
-                            bloque.
-                        </p>
-
-                        <div class="fav-list-container" id="favoritesRankingList"></div>
-                    </div>
-                </div>
-            </div>
-
             <div id="tierlistModalWrapper" class="tierlist-modal-overlay" style="display: none">
                 <div class="tierlist-outer-frame" id="tierlistCaptureTarget">
                     <div class="tierlist-canvas-header">ANIMES COMPLETADOS DEL AÑO</div>

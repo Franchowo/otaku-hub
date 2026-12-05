@@ -49,7 +49,6 @@ const VIEWS = [
     'mangaFormView',
     'detailView',
     'mangaLibraryView',
-    'favoritesView',
     'statsView',
     'insightsView',
     'timeMachineView',

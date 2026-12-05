@@ -1,5 +1,4 @@
 let _masterData = [];
-let _favsRawData = [];
 let _mangaData = [];
 let _activeFilters = { year: 'all', season: 'all', studio: 'all', score: 'all', query: '' };
 let _sortConfig = { key: 'score', direction: 'desc' };
@@ -14,7 +13,6 @@ function readStoredJSON(key, fallback) {
 }
 
 let _annualRanking = readStoredJSON('annual_ranking_data', []);
-let _favoritesRanking = [];
 
 // TOP 150: último guardado (para calcular subidas/bajadas) y lista en edición.
 let _savedTop150 = readStoredJSON('saved_top150_data', []);

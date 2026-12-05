@@ -57,7 +57,6 @@ const MASTER = Array.from({ length: 8 }, (_, i) => ({
         'studiosView',
         'top150View',
         'annualRankingView',
-        'favoritesView',
         'rankerView',
         'recommendationsView',
         'calificadorView',

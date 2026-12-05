@@ -85,11 +85,7 @@ async function setup(browser, vp, withKey = true) {
     await page.waitForSelector('#detailView.active .detail-card');
     check('Grupo Colección abre #/anime', (await page.evaluate(() => location.hash)) === '#/anime');
     const pills = await page.$$eval('#subNav .subnav-link', a => a.map(x => x.textContent.trim()).join(' / '));
-    check(
-        'Pestañas del grupo: Anime, Manga, Favoritos',
-        ['Anime', 'Manga', 'Favoritos'].every(t => pills.includes(t)),
-        pills
-    );
+    check('Pestañas del grupo: Anime, Manga', ['Anime', 'Manga'].every(t => pills.includes(t)) && !pills.includes('Favoritos'), pills);
     await page.screenshot({ path: `${SHOTS}/2b-coleccion-movil.png` });
 
     await page.click('#subNav .subnav-link >> text=Manga');
@@ -103,13 +99,13 @@ async function setup(browser, vp, withKey = true) {
 
     await page.click('#bottomNav [data-group="coleccion"]');
     await page.waitForTimeout(200);
-    await page.click('#subNav .subnav-link >> text=Favoritos');
+    await page.click('#subNav .subnav-link >> text=Manga');
     await page.waitForTimeout(200);
     await page.click('#bottomNav [data-group="inicio"]');
     await page.waitForTimeout(200);
     await page.click('#bottomNav [data-group="coleccion"]');
     await page.waitForTimeout(300);
-    check('El grupo recuerda la última pestaña (Favoritos)', (await page.evaluate(() => location.hash)) === '#/favoritos');
+    check('El grupo recuerda la última pestaña (Manga)', (await page.evaluate(() => location.hash)) === '#/manga');
 
     await page.click('#bottomNav [data-group="registrar"]');
     await page.waitForTimeout(200);
