@@ -157,6 +157,15 @@ async function openCollection(page) {
         }
 
         await page.waitForFunction(() => document.querySelector('.work-sheet--tinted'));
+        // El borde cambia con una transición: se lee cuando ha terminado.
+        await page.evaluate(() =>
+            Promise.all(
+                document
+                    .querySelector('.work-sheet')
+                    .getAnimations()
+                    .map(a => a.finished)
+            )
+        );
         const tint = await page.evaluate(() => ({
             value: document.querySelector('.work-sheet').style.getPropertyValue('--work-tint'),
             saved: localStorage.getItem('cover_color_154587'),

@@ -38,6 +38,11 @@ const PLAN = [
 (async () => {
     const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+    // Reloj fijado a mediodía: "ahora + 3 h" cae siempre en el mismo día,
+    // sea cual sea la hora a la que se ejecute la prueba.
+    const fakeNoon = new Date();
+    fakeNoon.setHours(12, 0, 0, 0);
+    await context.clock.setSystemTime(fakeNoon);
     const page = await context.newPage();
     const posts = [],
         anilist = [];
@@ -75,7 +80,7 @@ const PLAN = [
         anilist.push({ query, variables });
         let data = {};
         if (query.includes('airingSchedules')) {
-            const now = Math.floor(Date.now() / 1000);
+            const now = Math.floor(fakeNoon.getTime() / 1000);
             data = {
                 Page: {
                     airingSchedules: [
