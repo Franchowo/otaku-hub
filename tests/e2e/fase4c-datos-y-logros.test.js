@@ -267,9 +267,9 @@ const PLAN = [
     await page.waitForSelector('.achv', { timeout: 15000 });
     const achv = await page.$$eval('.achv-name', e => e.map(x => x.textContent));
     check(
-        'Logros: 23 logros en 4 categorías (21 con barra de progreso)',
-        achv.length === 23 &&
-            (await page.$$('.achv-meter')).length === 21 &&
+        'Logros: 22 logros en 4 categorías (20 con barra de progreso)',
+        achv.length === 22 &&
+            (await page.$$('.achv-meter')).length === 20 &&
             (await page.$$eval('#insightsContent section:last-of-type h4', e => e.map(x => x.textContent.split(' ')[0]).join(','))) ===
                 'Colección,Constancia,Criterio,Herramientas'
     );

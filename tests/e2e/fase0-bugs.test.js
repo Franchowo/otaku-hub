@@ -235,15 +235,6 @@ const check = (name, cond, extra = '') => {
         JSON.stringify(calif.reparado)
     );
 
-    // 9. TOP 150 con datos locales no rompe (antes ReferenceError)
-    await page.evaluate(() => {
-        localStorage.setItem('saved_top150_data', JSON.stringify([{ id: 1, name: 'A "b"', score: 9 }]));
-        switchView('top150View');
-    });
-    await page.waitForTimeout(500);
-    await page.evaluate(() => openTop150());
-    check('TOP 150 se pinta con badges', (await page.locator('.top150-item').count()) === 1);
-
     // 10. Gacha: la sinopsis con HTML queda como texto
     check(
         'htmlToText limpia la sinopsis',

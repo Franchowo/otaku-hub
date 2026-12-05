@@ -261,24 +261,26 @@ const center = async loc => {
     check('"Mover a posición 1" funciona', (await order()) === 'ECBAD', await order());
     await context.close();
 
-    // ===== Ratón en escritorio (TOP 150) =====
+    // ===== Ratón en escritorio (Ranking Anual) =====
     ({ page, posts, context } = await setup(browser, 3, { viewport: { width: 1280, height: 860 }, hasTouch: false }));
-    await page.goto('http://localhost:8771/#/top-150');
+    await page.goto('http://localhost:8771/');
     await page.waitForTimeout(600);
     await page.evaluate(() => {
-        localStorage.setItem('saved_top150_data', JSON.stringify(['A', 'B', 'C'].map((n, i) => ({ id: i, name: n, score: 9 }))));
-        openTop150();
+        _annualRanking = ['A', 'B', 'C'].map((n, i) => ({ id: i + 1, name: n, score: 9 }));
+        saveAnnualLocal();
+        location.hash = '#/ranking-anual';
     });
+    await page.waitForSelector('#annualRankingList .draggable-item >> nth=2');
     await settleAnimations(page);
-    const t0 = await center(page.locator('#top150ListContainer .drag-handle').nth(0));
-    const t2 = await center(page.locator('#top150ListContainer .top150-item').nth(2));
+    const t0 = await center(page.locator('#annualRankingList .drag-handle').nth(0));
+    const t2 = await center(page.locator('#annualRankingList .draggable-item').nth(2));
     await page.mouse.move(t0.x, t0.y);
     await page.mouse.down();
     for (let i = 1; i <= 10; i++) await page.mouse.move(t0.x + ((t2.x - t0.x) * i) / 10, t0.y + ((t2.y + 5 - t0.y) * i) / 10);
     await page.mouse.up();
     await page.waitForTimeout(200);
-    const top = await page.evaluate(() => _currentTop150.map(a => a.name).join(''));
-    check('Arrastrar con el ratón reordena el TOP 150', top === 'BCA', top);
+    const mouseOrder = await page.evaluate(() => _annualRanking.map(a => a.name).join(''));
+    check('Arrastrar con el ratón reordena el Ranking Anual', mouseOrder === 'BCA', mouseOrder);
     await context.close();
 
     // ===== Backend v2: editar no disponible =====

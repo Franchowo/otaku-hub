@@ -21,7 +21,6 @@ const VIEW_META = {
     insightsView: { slug: 'perfil', label: 'Tu perfil', icon: '🧠', desc: 'Tu nota frente al mundo, tus géneros y tu evolución.' },
     timeMachineView: { slug: 'capsula', label: 'Cápsula', icon: '⏳', desc: 'Lo mejor de cada año, en anime y manga.' },
     studiosView: { slug: 'estudios', label: 'Estudios', icon: '🏢', desc: 'Ranking de estudios con 5 o más animes.' },
-    top150View: { slug: 'top-150', label: 'TOP 150', icon: '💯', desc: 'Tu salón de la fama, con subidas y bajadas.' },
     annualRankingView: {
         slug: 'ranking-anual',
         label: 'Anual',
@@ -45,7 +44,7 @@ const NAV_GROUPS = [
     { id: 'coleccion', label: 'Colección', icon: '📚', views: ['detailView', 'mangaLibraryView'] },
     { id: 'analisis', label: 'Análisis', icon: '📊', views: ['statsView', 'insightsView', 'timeMachineView', 'studiosView'] },
     { id: 'registrar', label: 'Registrar', icon: '＋', views: ['formView', 'mangaFormView'], primary: true },
-    { id: 'rankings', label: 'Rankings', icon: '🏆', views: ['top150View', 'annualRankingView', 'rankerView'] },
+    { id: 'rankings', label: 'Rankings', icon: '🏆', views: ['annualRankingView', 'rankerView'] },
     { id: 'descubrir', label: 'Descubrir', icon: '🧭', views: ['planificadorView', 'recommendationsView', 'gachaView', 'calificadorView'] }
 ];
 
@@ -192,10 +191,6 @@ function showView(viewId, params = {}) {
         initMasterDataFetch(() => renderTopStudiosView());
     } else if (viewId === 'annualRankingView') {
         initMasterDataFetch(() => initAnnualRankingFetch(() => renderAnnualRankingView()));
-    } else if (viewId === 'top150View') {
-        document.getElementById('top150ClosedState').style.display = 'block';
-        document.getElementById('top150OpenState').style.display = 'none';
-        initMasterDataFetch(() => initTop150Fetch());
     } else if (viewId === 'timeMachineView') {
         initTimeMachineDataFetch();
     } else if (viewId === 'recommendationsView') {

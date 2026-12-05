@@ -14,10 +14,6 @@ function readStoredJSON(key, fallback) {
 
 let _annualRanking = readStoredJSON('annual_ranking_data', []);
 
-// TOP 150: último guardado (para calcular subidas/bajadas) y lista en edición.
-let _savedTop150 = readStoredJSON('saved_top150_data', []);
-let _currentTop150 = [];
-
 let _calificadorCurrentScores = [];
 let _calificadorEpisodesCount = 0;
 let _calificadorCurrentId = null;

@@ -633,49 +633,6 @@
                 </div>
             </div>
 
-            <div id="top150View" class="view">
-                <h2>🏆 El TOP 150 Definitivo</h2>
-
-                <div id="top150ClosedState" style="text-align: center; padding: 40px 20px">
-                    <p style="color: rgba(var(--fg-rgb), 0.6); margin-bottom: 25px; line-height: 1.5; font-size: 0.95rem">
-                        Tu salón de la fama extendido. Abre el TOP para editar tus 150 mejores obras.<br />
-                        El sistema analizará automáticamente las subidas, bajadas y nuevas incorporaciones respecto a tu último guardado.
-                    </p>
-                    <button class="btn-toggle-top btn-start" onclick="openTop150()">🔓 Iniciar Top 150</button>
-                </div>
-
-                <div id="top150OpenState" style="display: none">
-                    <div class="top150-controls">
-                        <div class="annual-search-wrapper" style="margin-bottom: 0; max-width: 400px; flex-grow: 1">
-                            <input
-                                type="text"
-                                id="top150SearchInput"
-                                placeholder="Añadir anime al TOP 150..."
-                                oninput="searchTop150Anime()"
-                                style="padding: 10px 14px; font-size: 0.85rem"
-                            />
-                            <div id="top150SearchResults" class="annual-search-results" style="display: none"></div>
-                        </div>
-                        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end">
-                            <span id="top150Counter" style="font-size: 0.85rem; color: var(--neon-cyan); font-weight: bold">0 / 150</span>
-                            <button class="chip-btn accent-red" onclick="resetTop150()">🗑️ Limpiar</button>
-                            <button class="chip-btn accent-magenta" onclick="exportTop150Image()">📸 Exportar HD</button>
-                            <button class="btn-toggle-top btn-save" onclick="saveTop150()">💾 Guardar Top 150</button>
-                        </div>
-                    </div>
-
-                    <div id="top150CaptureArea" style="background: var(--bg-color); padding: 5px; border-radius: 12px">
-                        <h3
-                            style="display: none; color: var(--text-strong); text-shadow: 0 0 10px var(--neon-cyan); margin: 20px 0"
-                            id="top150CaptureTitle"
-                        >
-                            🏆 MI TOP 150 DEFINITIVO 🏆
-                        </h3>
-                        <div class="top150-grid" id="top150ListContainer"></div>
-                    </div>
-                </div>
-            </div>
-
             <div id="annualRankingView" class="view">
                 <h2>Ranking Anual</h2>
 
