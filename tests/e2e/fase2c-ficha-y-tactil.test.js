@@ -122,6 +122,17 @@ async function touchDrag(page, from, to) {
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
+// Espera a que terminen las animaciones de entrada (las finitas): mientras
+// duran, los elementos se desplazan y las coordenadas medidas no valen.
+const settleAnimations = page =>
+    page.evaluate(() =>
+        Promise.all(
+            document
+                .getAnimations()
+                .filter(a => a.effect && a.effect.getComputedTiming().endTime !== Infinity)
+                .map(a => a.finished.catch(() => {}))
+        )
+    );
 const center = async loc => {
     const b = await loc.boundingBox();
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
@@ -219,6 +230,7 @@ const center = async loc => {
     const order = () => page.evaluate(() => _annualRanking.map(a => a.name).join(''));
     // Táctil: arrastrar A (1º) hasta debajo de C (3º)
     await page.evaluate(() => document.querySelector('#annualRankingList .draggable-item').scrollIntoView({ block: 'start' }));
+    await settleAnimations(page);
     const h0 = await center(page.locator('#annualRankingList .drag-handle').nth(0));
     const c3 = await center(page.locator('#annualRankingList .draggable-item').nth(2));
     await touchDrag(page, h0, { x: h0.x, y: c3.y + 10 });
@@ -257,6 +269,7 @@ const center = async loc => {
         localStorage.setItem('saved_top150_data', JSON.stringify(['A', 'B', 'C'].map((n, i) => ({ id: i, name: n, score: 9 }))));
         openTop150();
     });
+    await settleAnimations(page);
     const t0 = await center(page.locator('#top150ListContainer .drag-handle').nth(0));
     const t2 = await center(page.locator('#top150ListContainer .top150-item').nth(2));
     await page.mouse.move(t0.x, t0.y);
