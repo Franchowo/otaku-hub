@@ -10,7 +10,7 @@
 // Si añades un archivo a la app, inclúyelo en APP_SHELL. CACHE_NAME no se
 // edita a mano: `npm run sw:version` lo calcula a partir del contenido
 // (las pruebas fallan si se te olvida).
-const CACHE_NAME = 'otaku-hub-d713073b';
+const CACHE_NAME = 'otaku-hub-18400f55';
 const COVERS_CACHE = 'otaku-hub-covers';
 const RUNTIME_CACHE = 'otaku-hub-runtime';
 const MAX_COVERS = 800;
@@ -47,6 +47,7 @@ const APP_SHELL = [
     './js/views/calificador.js',
     './js/views/planificador.js',
     './js/views/ranker.js',
+    './js/views/plantillas.js',
     './js/views/gacha.js',
     './js/views/work-sheet.js',
     './js/views/insights.js',
@@ -56,7 +57,16 @@ const APP_SHELL = [
     './js/core/fullscreen.js',
     './assets/icons/icon-192.png',
     './assets/icons/icon-512.png',
-    './assets/icons/icon-maskable-512.png'
+    './assets/icons/icon-maskable-512.png',
+    './assets/plantillas/general.png',
+    './assets/plantillas/winter.png',
+    './assets/plantillas/spring.png',
+    './assets/plantillas/summer.png',
+    './assets/plantillas/fall.png',
+    './assets/fonts/barlow-latin-600-normal.woff2',
+    './assets/fonts/barlow-latin-700-normal.woff2',
+    './assets/fonts/barlow-latin-ext-600-normal.woff2',
+    './assets/fonts/barlow-latin-ext-700-normal.woff2'
 ];
 
 const KEEP_CACHES = [CACHE_NAME, COVERS_CACHE, RUNTIME_CACHE];

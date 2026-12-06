@@ -5161,3 +5161,126 @@ textarea {
         fill 0.4s ease,
         box-shadow 0.4s ease !important;
 }
+
+/* =====================================================================
+   PLANTILLAS PARA YOUTUBE
+   Barlow (SIL Open Font License, assets/fonts/BARLOW-OFL.txt)
+   ===================================================================== */
+@font-face {
+    font-family: 'Barlow';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../assets/fonts/barlow-latin-600-normal.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+        U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Barlow';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../assets/fonts/barlow-latin-ext-600-normal.woff2') format('woff2');
+    unicode-range:
+        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+        U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'Barlow';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../assets/fonts/barlow-latin-700-normal.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+        U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Barlow';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../assets/fonts/barlow-latin-ext-700-normal.woff2') format('woff2');
+    unicode-range:
+        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+        U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+.plantillas-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--space-2);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+.plantillas-controls select,
+.plantillas-controls input[type='number'] {
+    width: auto;
+    margin-left: 4px;
+}
+.plantillas-file-btn {
+    position: relative;
+    cursor: pointer;
+}
+.plantillas-file-btn input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+}
+.plantillas-file-btn:has(input:focus-visible) {
+    outline: 2px solid var(--neon-cyan);
+    outline-offset: 2px;
+}
+.plantillas-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+.plantilla-item {
+    display: grid;
+    grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    padding: var(--space-3);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+}
+.plantilla-preview {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 8px;
+    /* Cuadros para que se note el fondo transparente */
+    background: repeating-conic-gradient(#3a3a44 0% 25%, #24242b 0% 50%) 50% / 20px 20px;
+}
+.plantilla-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--space-2);
+    align-items: end;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+.plantilla-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.plantilla-fields input {
+    padding: 6px 8px;
+    font-size: 0.85rem;
+}
+.plantilla-warn {
+    color: var(--neon-yellow);
+    font-weight: 700;
+}
+@media (max-width: 760px) {
+    .plantilla-item {
+        grid-template-columns: 1fr;
+    }
+}

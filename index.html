@@ -801,6 +801,33 @@
                 </div>
             </div>
 
+            <div id="plantillasView" class="view">
+                <h2>Plantillas para YouTube</h2>
+                <p class="ranker-help">
+                    Sube el CSV del ranking exportado (en la hoja de Drive: Archivo → Descargar → Valores separados por comas). Se crea una
+                    imagen de 1920×1080 con fondo transparente por cada puesto, con la portada, el estudio y los episodios de AniList.
+                </p>
+                <div class="plantillas-controls">
+                    <label class="chip-btn accent-cyan plantillas-file-btn">
+                        📄 Elegir CSV
+                        <input type="file" id="plantillasCsv" accept=".csv,text/csv" onchange="loadPlantillasCsv(this.files[0])" />
+                    </label>
+                    <label
+                        >Plantilla
+                        <select id="plantillasTemplate" onchange="setPlantillaTemplate(this.value)"></select
+                    ></label>
+                    <label
+                        >Año <input type="number" id="plantillasYear" min="1960" max="2100" onchange="setPlantillaYear(this.value)"
+                    /></label>
+                    <button type="button" class="chip-btn accent-magenta" id="btn-plantillas-download" onclick="downloadAllPlantillas()">
+                        ⬇️ Descargar todas (PNG)
+                    </button>
+                </div>
+                <p class="ranker-help ranker-help--small" id="plantillasFile"></p>
+                <p class="ranker-help" id="plantillasStatus" role="status" aria-live="polite"></p>
+                <div id="plantillasList" class="plantillas-list"></div>
+            </div>
+
             <div id="recommendationsView" class="view">
                 <h2>💡 Sistema de Recomendaciones</h2>
 
@@ -1225,6 +1252,7 @@
         <script src="js/views/calificador.js"></script>
         <script src="js/views/planificador.js"></script>
         <script src="js/views/ranker.js"></script>
+        <script src="js/views/plantillas.js"></script>
         <script src="js/views/gacha.js"></script>
         <script src="js/views/work-sheet.js"></script>
         <script src="js/views/insights.js"></script>
