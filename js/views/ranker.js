@@ -1,8 +1,11 @@
 // =====================================================================
-// OPENING RANKER
+// RANKER DE OPENINGS Y ENDINGS
 // ---------------------------------------------------------------------
-// 1. Escribes animes (o añades los de un año de tu lista).
-// 2. Se buscan sus openings en AnimeThemes (vídeo y canción) y eliges
+// 0. Eliges qué valoras: openings (OP) o endings (ED).
+// 1. Escribes animes (o añades los de un año de tu lista) o cargas de golpe
+//    todos los OP/ED de una temporada (Anison Charts: estrenos y series en
+//    emisión con tema nuevo; nunca películas, especiales ni insert songs).
+// 2. Se buscan sus temas en AnimeThemes (vídeo y canción) y eliges
 //    cuáles entran.
 // 3. Les das 1-3 estrellas: son niveles (un ★★★ siempre queda por encima
 //    de un ★★) y evitan duelos innecesarios.
@@ -14,12 +17,37 @@
 
 const RANKER_KEY = 'ranker_data_v2';
 const ANIMETHEMES_API = 'https://api.animethemes.moe';
+const ANISON_DATA = 'https://anisonpreviews.com/data/season';
 const TIERS = [3, 2, 1];
+const SEASONS = [
+    { key: 'winter', label: 'Invierno', animethemes: 'Winter' },
+    { key: 'spring', label: 'Primavera', animethemes: 'Spring' },
+    { key: 'summer', label: 'Verano', animethemes: 'Summer' },
+    { key: 'fall', label: 'Otoño', animethemes: 'Fall' }
+];
 
 let state = loadRankerState();
 
 function emptyRankerState() {
-    return { step: 1, items: [], sorted: { 3: [], 2: [], 1: [] }, queue: [], current: null, history: [], result: null };
+    return { step: 1, kind: 'OP', items: [], sorted: { 3: [], 2: [], 1: [] }, queue: [], current: null, history: [], result: null };
+}
+
+// --- Openings o endings ---
+const rankerKind = () => (state.kind === 'ED' ? 'ED' : 'OP');
+const themeWord = (plural = false) => (rankerKind() === 'ED' ? 'ending' : 'opening') + (plural ? 's' : '');
+
+function setRankerKind(kind) {
+    state.kind = kind === 'ED' ? 'ED' : 'OP';
+    save();
+    syncRankerKind();
+}
+
+function syncRankerKind() {
+    document.querySelectorAll('#rankerView input[name="rankerKind"]').forEach(r => {
+        r.checked = r.value === rankerKind();
+    });
+    const btn = document.getElementById('btn-start-ranker');
+    if (btn && !btn.disabled) btn.textContent = `🔎 Buscar sus ${themeWord(true)}`;
 }
 
 function loadRankerState() {
@@ -71,7 +99,9 @@ async function resetApp() {
     });
     if (!ok) return;
     stopAllOpenings();
+    const kind = rankerKind();
     state = emptyRankerState();
+    state.kind = kind;
     save();
     document.getElementById('input').value = '';
     goToStep(1);
@@ -84,7 +114,11 @@ function goToStep(n) {
     stopAllOpenings();
     document.querySelectorAll('#rankerView .screen').forEach(s => s.classList.remove('active'));
     document.getElementById('step-' + n).classList.add('active');
-    if (n === 1) fillRankerYears();
+    if (n === 1) {
+        fillRankerYears();
+        fillRankerSeasons();
+        syncRankerKind();
+    }
     if (n === 2) renderDiscard();
     if (n === 3) renderRating();
     if (n === 4) renderDuel();
@@ -118,6 +152,59 @@ function importRankerYear() {
     toast(add.length ? `Añadidos ${add.length} animes de ${year}.` : `Ya estaban todos los de ${year}.`, { type: 'info' });
 }
 
+// Temporada actual según el mes (Invierno = enero-marzo, …).
+function currentSeason() {
+    const now = new Date();
+    return { key: SEASONS[Math.floor(now.getMonth() / 3)].key, year: now.getFullYear() };
+}
+
+function fillRankerSeasons() {
+    const yearSelect = document.getElementById('rankerSeasonYear'),
+        seasonSelect = document.getElementById('rankerSeason');
+    if (!yearSelect || !seasonSelect || yearSelect.options.length) return;
+    const cur = currentSeason();
+    const years = [];
+    for (let y = cur.year + 1; y >= 1990; y--) years.push(y);
+    yearSelect.innerHTML = years.map(y => `<option value="${y}"${y === cur.year ? ' selected' : ''}>${y}</option>`).join('');
+    seasonSelect.innerHTML = SEASONS.map(s => `<option value="${s.key}"${s.key === cur.key ? ' selected' : ''}>${s.label}</option>`).join(
+        ''
+    );
+}
+
+// ID de AniList y portada de cada nombre: de tu lista si está vinculada; si
+// no, búsqueda en AniList (10 por consulta). Devuelve { nombre: { id, img } }.
+async function resolveAnilistMedia(names, onProgress = () => {}) {
+    const found = {};
+    names.forEach(n => {
+        const own = _masterData.find(a => String(a.anime).toLowerCase() === n.toLowerCase() && a.anilistId);
+        if (own) found[n] = { id: own.anilistId, img: localStorage.getItem(`cover_id_${own.anilistId}`) };
+    });
+    const pending = names.filter(n => !found[n]);
+    for (let i = 0; i < pending.length; i += 10) {
+        onProgress(Math.min(i + 10, pending.length), pending.length);
+        const batch = pending.slice(i, i + 10);
+        const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
+        const body = batch
+            .map((_, k) => `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { id coverImage { large } } }`)
+            .join(' ');
+        const vars = {};
+        batch.forEach((n, k) => {
+            vars[`s${k}`] = n;
+        });
+        try {
+            const json = await fetchAnilist(`query(${defs}) { ${body} }`, vars);
+            batch.forEach((n, k) => {
+                const m = json?.data?.[`q${k}`]?.media?.[0];
+                if (m) found[n] = { id: m.id, img: m.coverImage?.large };
+            });
+        } catch (e) {
+            /* sin resultados para este bloque */
+        }
+        await delay(700);
+    }
+    return found;
+}
+
 async function startApp() {
     const names = [
         ...new Set(
@@ -130,46 +217,22 @@ async function startApp() {
     ];
     if (names.length === 0) return toast('Escribe al menos un anime (uno por línea).', { type: 'error' });
     const btn = document.getElementById('btn-start-ranker');
+    const kind = rankerKind();
     btn.disabled = true;
 
     try {
-        // 1) ID de AniList: de tu lista si está vinculada; si no, búsqueda (10 por consulta).
-        const found = {};
-        names.forEach(n => {
-            const own = _masterData.find(a => String(a.anime).toLowerCase() === n.toLowerCase() && a.anilistId);
-            if (own) found[n] = { id: own.anilistId, img: localStorage.getItem(`cover_id_${own.anilistId}`) };
+        // 1) ID de AniList de cada anime.
+        const found = await resolveAnilistMedia(names, (done, total) => {
+            btn.textContent = `Buscando animes… ${done}/${total}`;
         });
-        const pending = names.filter(n => !found[n]);
-        for (let i = 0; i < pending.length; i += 10) {
-            btn.textContent = `Buscando animes… ${Math.min(i + 10, pending.length)}/${pending.length}`;
-            const batch = pending.slice(i, i + 10);
-            const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
-            const body = batch
-                .map((_, k) => `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { id coverImage { large } } }`)
-                .join(' ');
-            const vars = {};
-            batch.forEach((n, k) => {
-                vars[`s${k}`] = n;
-            });
-            try {
-                const json = await fetchAnilist(`query(${defs}) { ${body} }`, vars);
-                batch.forEach((n, k) => {
-                    const m = json?.data?.[`q${k}`]?.media?.[0];
-                    if (m) found[n] = { id: m.id, img: m.coverImage?.large };
-                });
-            } catch (e) {
-                /* sin resultados para este bloque */
-            }
-            await delay(700);
-        }
 
-        // 2) Openings de cada anime (AnimeThemes).
+        // 2) Temas de cada anime (AnimeThemes).
         const items = [];
         for (let i = 0; i < names.length; i++) {
             const name = names[i],
                 media = found[name];
-            btn.textContent = `Buscando openings… ${i + 1}/${names.length}`;
-            const themes = media ? await fetchOpeningsForAnilistId(media.id) : [];
+            btn.textContent = `Buscando ${themeWord(true)}… ${i + 1}/${names.length}`;
+            const themes = media ? await fetchThemesForAnilistId(media.id, kind) : [];
             if (themes && themes.length) {
                 themes.forEach(t =>
                     items.push({
@@ -201,18 +264,179 @@ async function startApp() {
             if (media) await delay(400);
         }
         state = emptyRankerState();
+        state.kind = kind;
         state.items = items;
         goToStep(2);
     } finally {
         btn.disabled = false;
-        btn.textContent = '🔎 Buscar sus openings';
+        btn.textContent = `🔎 Buscar sus ${themeWord(true)}`;
     }
 }
 
-// Openings (OP) de un anime por su ID de AniList. Devuelve [] si no tiene
-// y null si AnimeThemes no responde. Se prueban las dos grafías del sitio
-// porque la documentación no es clara sobre ellas.
-async function fetchOpeningsForAnilistId(anilistId) {
+// --- Temporada completa (Anison Charts) ---
+// Cada fila es [anime, número(s) del tema, tipo, canción, artista]. Solo se
+// usan las tablas "Anime" (estrenos) y "Ongoing" (series que siguen en
+// emisión y estrenan tema esa temporada).
+const normSong = s =>
+    String(s || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+function parseAnisonSeason(json, kind) {
+    const rows = [
+        ...(Array.isArray(json?.newAnime) ? json.newAnime.map(r => ({ r, ongoing: false })) : []),
+        ...(Array.isArray(json?.ongoingAnime) ? json.ongoingAnime.map(r => ({ r, ongoing: true })) : [])
+    ];
+    const seen = new Set();
+    return rows
+        .filter(({ r }) => Array.isArray(r) && r[0] && String(r[2]).toUpperCase() === kind)
+        .map(({ r, ongoing }) => {
+            const seqRaw = Array.isArray(r[1]) ? r[1][0] : r[1];
+            const sequence = parseInt(seqRaw, 10) || null;
+            return { anime: String(r[0]).trim(), sequence, song: String(r[3] || '').trim(), artists: String(r[4] || '').trim(), ongoing };
+        })
+        .filter(e => {
+            const key = `${e.anime.toLowerCase()}|${e.sequence}|${normSong(e.song)}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+}
+
+// El tema de AnimeThemes que corresponde a una canción (por título).
+function matchTheme(themes, song) {
+    const n = normSong(song);
+    if (!n || !themes) return null;
+    return (
+        themes.find(t => normSong(t.song) === n) ||
+        themes.find(t => {
+            const m = normSong(t.song);
+            return m.length >= 4 && n.length >= 4 && (m.includes(n) || n.includes(m));
+        }) ||
+        null
+    );
+}
+
+// Todos los temas de los estrenos de una temporada en AnimeThemes, por ID de
+// AniList: { anilistId: [temas] }. null si AnimeThemes no responde.
+async function fetchSeasonThemes(year, season, kind) {
+    const map = {};
+    let url = `${ANIMETHEMES_API}/anime?filter[year]=${year}&filter[season]=${season}&include=resources,animethemes.animethemeentries.videos,animethemes.song.artists&page[size]=100`;
+    for (let page = 0; url && page < 5; page++) {
+        let json;
+        try {
+            const res = await fetch(url, { headers: { Accept: 'application/json' } });
+            if (!res.ok) return page ? map : null;
+            json = await res.json();
+        } catch (e) {
+            return page ? map : null;
+        }
+        const list = Array.isArray(json.anime) ? json.anime : [];
+        // Si el filtro no se aplicara, no recorremos todo el catálogo.
+        if (list.some(a => a.year && Number(a.year) !== Number(year))) return page ? map : null;
+        list.forEach(a => {
+            const res = (a.resources || []).find(r => /^anilist$/i.test(String(r.site)) && r.external_id);
+            if (res) map[res.external_id] = parseAnimeThemes(a, kind);
+        });
+        url = json.links && json.links.next;
+        if (url) await delay(700);
+    }
+    return map;
+}
+
+async function importAnisonSeason() {
+    const seasonKey = document.getElementById('rankerSeason').value,
+        year = parseInt(document.getElementById('rankerSeasonYear').value, 10);
+    const season = SEASONS.find(s => s.key === seasonKey);
+    if (!season || !year) return;
+    const kind = rankerKind();
+    const btn = document.getElementById('btn-ranker-season'),
+        origText = btn.textContent;
+    const seasonName = `${season.label} ${year}`;
+    btn.disabled = true;
+    try {
+        btn.textContent = 'Cargando temporada…';
+        let json;
+        try {
+            const res = await fetch(`${ANISON_DATA}/${season.key}-${year}.json`);
+            if (res.status === 404) return toast(`Anison Charts no tiene datos de ${seasonName}.`, { type: 'error' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            json = await res.json();
+        } catch (e) {
+            return toast(`No se pudo cargar ${seasonName} desde Anison Charts. Revisa tu conexión.`, { type: 'error' });
+        }
+        const entries = parseAnisonSeason(json, kind);
+        if (!entries.length) return toast(`${seasonName} no tiene ${themeWord(true)} en Anison Charts.`, { type: 'info' });
+
+        // 1) ID de AniList y portada de cada anime.
+        const names = [...new Set(entries.map(e => e.anime))];
+        const found = await resolveAnilistMedia(names, (done, total) => {
+            btn.textContent = `Buscando animes… ${done}/${total}`;
+        });
+
+        // 2) Vídeos de AnimeThemes: los estrenos de golpe; las series en emisión, una a una.
+        btn.textContent = `Buscando vídeos…`;
+        const themesById = (await fetchSeasonThemes(year, season.animethemes, kind)) || null;
+        if (themesById) {
+            const ongoingIds = [...new Set(entries.filter(e => e.ongoing && found[e.anime]).map(e => found[e.anime].id))].filter(
+                id => !themesById[id]
+            );
+            for (let i = 0; i < ongoingIds.length; i++) {
+                btn.textContent = `Buscando vídeos… ${i + 1}/${ongoingIds.length}`;
+                const themes = await fetchThemesForAnilistId(ongoingIds[i], kind);
+                if (themes === null) break; // AnimeThemes dejó de responder
+                themesById[ongoingIds[i]] = themes;
+                await delay(400);
+            }
+        }
+
+        const seen = new Set();
+        const items = [];
+        entries.forEach(e => {
+            const media = found[e.anime];
+            const slug = `${kind}${e.sequence || ''}`;
+            const id = `season-${media ? media.id : normSong(e.anime)}-${slug}-${normSong(e.song)}`;
+            if (seen.has(id)) return;
+            seen.add(id);
+            const theme = media && themesById ? matchTheme(themesById[media.id], e.song) : null;
+            items.push({
+                id,
+                anime: e.anime,
+                anilistId: media ? media.id : null,
+                img: media ? media.img : null,
+                label: `${e.anime} — ${slug}`,
+                slug,
+                song: e.song,
+                artists: e.artists,
+                video: theme ? theme.video : null,
+                ongoing: e.ongoing,
+                keep: true,
+                stars: 0
+            });
+        });
+        state = emptyRankerState();
+        state.kind = kind;
+        state.source = seasonName;
+        state.items = items;
+        goToStep(2);
+        const withVideo = items.filter(i => i.video).length;
+        toast(
+            `${items.length} ${themeWord(true)} de ${seasonName}` +
+                (themesById ? ` (${withVideo} con vídeo de AnimeThemes).` : '. AnimeThemes no respondió: se escuchan en YouTube.'),
+            { type: 'success' }
+        );
+    } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+    }
+}
+
+// Openings (OP) o endings (ED) de un anime por su ID de AniList. Devuelve []
+// si no tiene y null si AnimeThemes no responde. Se prueban las dos grafías
+// del sitio porque la documentación no es clara sobre ellas.
+async function fetchThemesForAnilistId(anilistId, kind = 'OP') {
     for (const site of ['AniList', 'Anilist']) {
         const url = `${ANIMETHEMES_API}/anime?filter[has]=resources&filter[site]=${site}&filter[external_id]=${anilistId}&include=animethemes.animethemeentries.videos,animethemes.song.artists`;
         let res;
@@ -234,14 +458,14 @@ async function fetchOpeningsForAnilistId(anilistId) {
             continue;
         }
         const anime = Array.isArray(json.anime) ? json.anime[0] : null;
-        if (anime) return parseAnimeThemes(anime);
+        if (anime) return parseAnimeThemes(anime, kind);
     }
     return [];
 }
 
-function parseAnimeThemes(anime) {
+function parseAnimeThemes(anime, kind = 'OP') {
     return (anime.animethemes || [])
-        .filter(t => String(t.type).toUpperCase() === 'OP')
+        .filter(t => String(t.type).toUpperCase() === kind)
         .sort((a, b) => (a.sequence || 1) - (b.sequence || 1))
         .map(t => {
             const entry = (t.animethemeentries || []).find(e => (e.videos || []).length) || {};
@@ -249,7 +473,7 @@ function parseAnimeThemes(anime) {
             const videos = (entry.videos || []).filter(v => v.link).sort((a, b) => (a.resolution || 9999) - (b.resolution || 9999));
             const video = videos.find(v => (v.resolution || 0) >= 480) || videos[videos.length - 1] || null;
             return {
-                slug: t.slug || `OP${t.sequence || ''}`,
+                slug: t.slug || `${kind}${t.sequence || ''}`,
                 song: t.song?.title || '',
                 artists: (t.song?.artists || [])
                     .map(a => a.name)
@@ -265,7 +489,8 @@ function openingPlayerHTML(item) {
     if (item.video) {
         return `<button type="button" class="chip-btn accent-magenta chip-btn--sm" onclick="toggleOpening(this, ${jsArg(item.video)})">▶ Escuchar</button>`;
     }
-    const q = encodeURIComponent(`${item.anime} ${item.slug || 'opening'}`);
+    const extra = item.song ? `${item.song} ${item.artists || ''}` : item.slug || themeWord();
+    const q = encodeURIComponent(`${item.anime} ${extra}`.trim());
     return `<a class="chip-btn accent-magenta chip-btn--sm" href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">▶ YouTube</a>`;
 }
 
@@ -292,7 +517,7 @@ function toggleOpening(button, src) {
     video.playsInline = true;
     video.preload = 'none';
     video.onerror = () => {
-        toast('No se pudo reproducir este opening.', { type: 'error' });
+        toast(`No se pudo reproducir este ${themeWord()}.`, { type: 'error' });
         stopAllOpenings();
     };
     button.dataset.playing = '1';
@@ -302,23 +527,25 @@ function toggleOpening(button, src) {
 
 function itemMetaHTML(item) {
     const song = item.song ? `<span class="ranker-song">🎵 ${esc(item.song)}${item.artists ? ` · ${esc(item.artists)}` : ''}</span>` : '';
+    const ongoing = item.ongoing ? '<span class="ranker-tag">En emisión</span>' : '';
     const note =
         item.themes === 'none'
-            ? '<span class="ranker-song">Sin openings en AnimeThemes</span>'
+            ? `<span class="ranker-song">Sin ${themeWord(true)} en AnimeThemes</span>`
             : item.themes === 'error'
               ? '<span class="ranker-song">AnimeThemes no respondió</span>'
               : '';
-    return `<span class="ranker-title">${esc(item.label)}</span>${song}${note}`;
+    return `<span class="ranker-title">${esc(item.label)}${ongoing}</span>${song}${note}`;
 }
 
 function coverHTML(item, size = '') {
     return `<span class="img-container ${size}"><img src="${esc(item.img || FALLBACK_IMG)}" class="img-thumb" alt="" loading="lazy" onerror="this.onerror=null; this.src='${FALLBACK_IMG}';"></span>`;
 }
 
-// --- Paso 2: elegir openings ---
+// --- Paso 2: elegir temas ---
 function renderDiscard() {
     const kept = state.items.filter(i => i.keep).length;
-    document.getElementById('ranker-discard-count').textContent = `${kept} de ${state.items.length} openings seleccionados`;
+    document.getElementById('ranker-discard-count').textContent =
+        `${state.source ? state.source + ': ' : ''}${kept} de ${state.items.length} ${themeWord(true)} seleccionados`;
     document.getElementById('discard-list').innerHTML = state.items
         .map(
             s => `
@@ -342,7 +569,7 @@ function markItem(id) {
 }
 
 function prepareRating() {
-    if (!state.items.some(s => s.keep)) return toast('Mantén (✔) al menos un opening para continuar.', { type: 'error' });
+    if (!state.items.some(s => s.keep)) return toast(`Mantén (✔) al menos un ${themeWord()} para continuar.`, { type: 'error' });
     goToStep(3);
 }
 
@@ -382,7 +609,7 @@ function maxDuels(n) {
 
 function startDuels() {
     const rated = state.items.filter(s => s.keep && s.stars > 0);
-    if (rated.length < 2) return toast('Da estrellas al menos a 2 openings para empezar los duelos.', { type: 'error' });
+    if (rated.length < 2) return toast(`Da estrellas al menos a 2 ${themeWord(true)} para empezar los duelos.`, { type: 'error' });
     const unrated = state.items.filter(s => s.keep && !s.stars).length;
     if (unrated) toast(`${unrated} sin estrellas no entran en los duelos.`, { type: 'info' });
     state.sorted = { 3: [], 2: [], 1: [] };
@@ -390,6 +617,7 @@ function startDuels() {
     state.current = null;
     state.history = [];
     state.result = null;
+    state.exported = null;
     state.totalDuels = TIERS.reduce((sum, t) => sum + maxDuels(rated.filter(s => s.stars === t).length), 0);
     state.duelsDone = 0;
     advanceInsertion();
@@ -434,7 +662,7 @@ function vote(candidateWins) {
 function undoDuel() {
     const last = state.history.pop();
     if (!last) return;
-    Object.assign(state, JSON.parse(last), { result: null });
+    Object.assign(state, JSON.parse(last), { result: null, exported: null });
     save();
     renderDuel();
 }
@@ -446,7 +674,7 @@ function renderDuel() {
     if (state.result) {
         fill.style.width = '100%';
         box.innerHTML = `
-            <h3>🏆 Tu ranking de openings</h3>
+            <h3>🏆 Tu ranking de ${themeWord(true)}${state.source ? ` · ${esc(state.source)}` : ''}</h3>
             <div class="ranker-final">${state.result
                 .map((id, i) => {
                     const s = itemById(id);
@@ -461,9 +689,15 @@ function renderDuel() {
                 })
                 .join('')}</div>
             <div class="ranker-final-actions">
+                <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar a Google Sheets</button>
                 <button type="button" class="chip-btn accent-cyan" onclick="copyRankerResult()">📋 Copiar como texto</button>
                 ${state.history.length ? '<button type="button" class="chip-btn accent-yellow" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}
-            </div>`;
+            </div>
+            ${
+                state.exported && state.exported.url
+                    ? `<p class="ranker-help ranker-exported">✔️ Exportado a tu Drive: <a href="${esc(state.exported.url)}" target="_blank" rel="noopener">${esc(state.exported.name)}</a></p>`
+                    : ''
+            }`;
         return;
     }
     const c = state.current;
@@ -486,10 +720,48 @@ function renderDuel() {
             ${openingPlayerHTML(s)}
         </div>`;
     box.innerHTML = `
-        <h3 class="ranker-question">¿Qué opening es mejor?</h3>
+        <h3 class="ranker-question">¿Qué ${themeWord()} es mejor?</h3>
         <p class="ranker-progress-text">Duelo ${state.duelsDone + 1} · como máximo quedan ${Math.max(1, state.totalDuels - state.duelsDone)} · nivel ${'★'.repeat(c.tier)}</p>
         <div class="ranker-duel">${card(a, true, '1')}<div class="ranker-vs">VS</div>${card(b, false, '2')}</div>
         ${state.history.length ? '<button type="button" class="chip-btn accent-yellow ranker-undo" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}`;
+}
+
+// Exporta el ranking terminado a una hoja de cálculo nueva en tu Drive
+// (Apps Script v6): A "#", B "Anime", C "Song" ("Canción" by Artista).
+async function exportRankerToSheets() {
+    if (!state.result || !state.result.length) return;
+    const rows = state.result
+        .map(id => itemById(id))
+        .filter(Boolean)
+        .map(s => ({ anime: s.anime, song: s.song || '', artists: s.artists || '' }));
+    const title = ['OTAKU HUB', `Ranking de ${themeWord(true)}`, state.source, new Date().toISOString().slice(0, 10)]
+        .filter(Boolean)
+        .join(' · ');
+    const btn = document.getElementById('btn-ranker-export');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Exportando… ⏳';
+    }
+    try {
+        const result = await sheetsWrite({ action: 'export_ranker', title, rows }, { minVersion: 6, queueable: false });
+        if (result.confirmed && result.data && result.data.url) {
+            state.exported = { url: result.data.url, name: result.data.name || title };
+            save();
+            toast(`Ranking exportado a tu Drive: "${state.exported.name}".`, { type: 'success' });
+        } else {
+            toast(`Enviado. Busca "${title}" en tu Drive.`, { type: 'info' });
+        }
+    } catch (err) {
+        const msg =
+            err.code === 'OUTDATED'
+                ? 'Para exportar, actualiza tu Apps Script a la versión 6 (docs/APPS-SCRIPT.md).'
+                : err.code === 'OFFLINE'
+                  ? 'Sin conexión: no se ha podido exportar.'
+                  : `No se pudo exportar. ${err.message || ''}`.trim();
+        toast(msg, { type: 'error' });
+    } finally {
+        renderDuel();
+    }
 }
 
 function copyRankerResult() {

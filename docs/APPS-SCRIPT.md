@@ -24,6 +24,14 @@ cuanto despliegas.
 - Una acción desconocida **ya no registra un anime vacío**, y `updateTab` ya no
   puede vaciar FULL LIST.
 
+## Qué trae la versión 6
+- **Exportar un ranking de openings o endings** terminado (OP y ED → pantalla
+  final → **📤 Exportar a Google Sheets**): crea una hoja de cálculo **nueva**
+  en tu Drive con las columnas **#**, **Anime** y **Song**
+  (`"Brave Shine" by Aimer`) y te deja el enlace. No toca tu hoja de OTAKU HUB.
+- Al implementar, Google puede pedirte de nuevo que autorices el script, porque
+  ahora crea archivos en tu Drive. Acepta con la misma cuenta.
+
 ## Qué trae la versión 5
 - **Importar desde AniList** (Inicio → Tus datos): registra de una vez las obras
   que tienes como "Completado" en tu perfil público de AniList, con su nota,

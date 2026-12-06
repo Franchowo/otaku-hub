@@ -31,9 +31,15 @@
  *  - "register_batch": registrar muchas obras de una vez (importar desde
  *    AniList) en una sola escritura, con el mismo formato y fórmula que el
  *    registro normal.
+ *
+ * Versión 6:
+ *  - "export_ranker": exporta un ranking de openings/endings terminado a una
+ *    hoja de cálculo NUEVA en tu Drive (columnas "#", "Anime", "Song") y
+ *    devuelve su enlace. No toca la hoja de OTAKU HUB.
  */
 
-var OTAKU_API_VERSION = 5;
+var OTAKU_API_VERSION = 6;
+var MAX_EXPORT_ROWS = 2000;
 var MAX_BATCH = 200;
 
 var MANGA_SHEET = 'FULL LIST MANGA';
@@ -187,9 +193,10 @@ function handlePost(e) {
         return json_({ status: 'error', message: 'Cuerpo JSON no válido' });
     }
 
-    // Las lecturas no necesitan bloqueo.
-    if (data.action === 'read' || data.action === 'list_tabs') {
+    // Las lecturas no necesitan bloqueo, ni exportar (crea un archivo aparte).
+    if (data.action === 'read' || data.action === 'list_tabs' || data.action === 'export_ranker') {
         try {
+            if (data.action === 'export_ranker') return json_(exportRanker_(data));
             return json_(data.action === 'read' ? readSheet_(data.sheet) : listArchiveTabs_());
         } catch (error) {
             return json_({ status: 'error', message: error.toString() });
@@ -303,6 +310,38 @@ function replaceRankingTab_(tabName, items) {
         sheet.getRange(2, 1, rows.length, 3).setValues(rows);
     }
     return { status: 'success' };
+}
+
+// "Título de la canción" by Artista
+function formatSong_(song, artists) {
+    song = String(song || '').trim();
+    artists = String(artists || '').trim();
+    if (!song) return artists;
+    return '"' + song + '"' + (artists ? ' by ' + artists : '');
+}
+
+// Crea una hoja de cálculo nueva en el Drive del dueño del script con el
+// ranking: A "#" (posición), B "Anime", C "Song".
+function exportRanker_(data) {
+    var rows = data.rows;
+    if (!rows || !rows.length) throw new Error('El ranking está vacío.');
+    if (rows.length > MAX_EXPORT_ROWS) throw new Error('Demasiadas filas (máximo ' + MAX_EXPORT_ROWS + ').');
+    var title = String(data.title || 'Ranking OTAKU HUB').slice(0, 150);
+    var values = [['#', 'Anime', 'Song']].concat(
+        rows.map(function (r, i) {
+            return [i + 1, String((r && r.anime) || ''), formatSong_(r && r.song, r && r.artists)];
+        })
+    );
+    var file = SpreadsheetApp.create(title);
+    var sheet = file.getSheets()[0];
+    sheet.setName('Ranking');
+    // Texto literal en B y C: un título como "=LOVE" no debe tomarse como fórmula.
+    sheet.getRange(1, 2, values.length, 2).setNumberFormat('@');
+    sheet.getRange(1, 1, values.length, 3).setValues(values);
+    sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    sheet.autoResizeColumns(1, 3);
+    return { status: 'success', url: file.getUrl(), id: file.getId(), name: title, rows: rows.length };
 }
 
 // Inserta o actualiza filas por id (columna A) sin tocar el resto.

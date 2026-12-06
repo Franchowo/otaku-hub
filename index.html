@@ -735,14 +735,40 @@
             </div>
 
             <div id="rankerView" class="view">
-                <h2>Opening Ranker</h2>
+                <h2>Ranker de openings y endings</h2>
                 <div class="ranker-toolbar">
                     <button type="button" class="chip-btn accent-red chip-btn--sm" onclick="resetApp()">↺ Reiniciar</button>
                 </div>
 
                 <div id="step-1" class="screen active">
+                    <div class="ranker-kind" role="radiogroup" aria-label="Qué quieres valorar">
+                        <label
+                            ><input type="radio" name="rankerKind" value="OP" onchange="setRankerKind(this.value)" checked />
+                            Openings</label
+                        >
+                        <label><input type="radio" name="rankerKind" value="ED" onchange="setRankerKind(this.value)" /> Endings</label>
+                    </div>
+
+                    <section class="ranker-season" aria-labelledby="rankerSeasonTitle">
+                        <h3 id="rankerSeasonTitle">⚡ Toda una temporada de golpe</h3>
+                        <div class="ranker-import">
+                            <label class="sr-only" for="rankerSeason">Temporada</label>
+                            <select id="rankerSeason"></select>
+                            <label class="sr-only" for="rankerSeasonYear">Año</label>
+                            <select id="rankerSeasonYear"></select>
+                            <button type="button" class="chip-btn accent-magenta" id="btn-ranker-season" onclick="importAnisonSeason()">
+                                Cargar temporada
+                            </button>
+                        </div>
+                        <p class="ranker-help ranker-help--small">
+                            Estrenos y series que siguen en emisión con tema nuevo esa temporada, según
+                            <a href="https://anisonpreviews.com/" target="_blank" rel="noopener">Anison Charts</a>. Sin películas, episodios
+                            especiales ni insert songs.
+                        </p>
+                    </section>
+
                     <p class="ranker-help">
-                        Escribe animes (uno por línea) o añade los de un año de tu lista. Buscaremos sus openings con vídeo y canción.
+                        O escribe animes (uno por línea) o añade los de un año de tu lista. Buscaremos sus temas con vídeo y canción.
                     </p>
                     <div class="ranker-import">
                         <label for="rankerImportYear">Mis animes de</label>
@@ -754,7 +780,7 @@
                 </div>
 
                 <div id="step-2" class="screen">
-                    <p class="ranker-help">Elige qué openings entran (✔) y cuáles no (✕). Puedes escucharlos antes de decidir.</p>
+                    <p class="ranker-help">Elige qué temas entran (✔) y cuáles no (✕). Puedes escucharlos antes de decidir.</p>
                     <p class="ranker-help" id="ranker-discard-count"></p>
                     <div id="discard-list" class="ranker-list"></div>
                     <button type="button" class="btn" id="btn-to-rating" onclick="prepareRating()">Siguiente: dar estrellas ➡️</button>
@@ -762,7 +788,7 @@
 
                 <div id="step-3" class="screen">
                     <p class="ranker-help">
-                        Da 1-3 estrellas: un opening con más estrellas siempre quedará por encima. Los duelos solo comparan openings con las
+                        Da 1-3 estrellas: un tema con más estrellas siempre quedará por encima. Los duelos solo comparan temas con las
                         mismas estrellas.
                     </p>
                     <div id="rating-list" class="ranker-list"></div>
