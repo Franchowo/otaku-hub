@@ -617,6 +617,7 @@ function startDuels() {
     state.current = null;
     state.history = [];
     state.result = null;
+    state.exported = null;
     state.totalDuels = TIERS.reduce((sum, t) => sum + maxDuels(rated.filter(s => s.stars === t).length), 0);
     state.duelsDone = 0;
     advanceInsertion();
@@ -661,7 +662,7 @@ function vote(candidateWins) {
 function undoDuel() {
     const last = state.history.pop();
     if (!last) return;
-    Object.assign(state, JSON.parse(last), { result: null });
+    Object.assign(state, JSON.parse(last), { result: null, exported: null });
     save();
     renderDuel();
 }
@@ -688,9 +689,15 @@ function renderDuel() {
                 })
                 .join('')}</div>
             <div class="ranker-final-actions">
+                <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar a Google Sheets</button>
                 <button type="button" class="chip-btn accent-cyan" onclick="copyRankerResult()">📋 Copiar como texto</button>
                 ${state.history.length ? '<button type="button" class="chip-btn accent-yellow" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}
-            </div>`;
+            </div>
+            ${
+                state.exported && state.exported.url
+                    ? `<p class="ranker-help ranker-exported">✔️ Exportado a tu Drive: <a href="${esc(state.exported.url)}" target="_blank" rel="noopener">${esc(state.exported.name)}</a></p>`
+                    : ''
+            }`;
         return;
     }
     const c = state.current;
@@ -717,6 +724,44 @@ function renderDuel() {
         <p class="ranker-progress-text">Duelo ${state.duelsDone + 1} · como máximo quedan ${Math.max(1, state.totalDuels - state.duelsDone)} · nivel ${'★'.repeat(c.tier)}</p>
         <div class="ranker-duel">${card(a, true, '1')}<div class="ranker-vs">VS</div>${card(b, false, '2')}</div>
         ${state.history.length ? '<button type="button" class="chip-btn accent-yellow ranker-undo" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}`;
+}
+
+// Exporta el ranking terminado a una hoja de cálculo nueva en tu Drive
+// (Apps Script v6): A "#", B "Anime", C "Song" ("Canción" by Artista).
+async function exportRankerToSheets() {
+    if (!state.result || !state.result.length) return;
+    const rows = state.result
+        .map(id => itemById(id))
+        .filter(Boolean)
+        .map(s => ({ anime: s.anime, song: s.song || '', artists: s.artists || '' }));
+    const title = ['OTAKU HUB', `Ranking de ${themeWord(true)}`, state.source, new Date().toISOString().slice(0, 10)]
+        .filter(Boolean)
+        .join(' · ');
+    const btn = document.getElementById('btn-ranker-export');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Exportando… ⏳';
+    }
+    try {
+        const result = await sheetsWrite({ action: 'export_ranker', title, rows }, { minVersion: 6, queueable: false });
+        if (result.confirmed && result.data && result.data.url) {
+            state.exported = { url: result.data.url, name: result.data.name || title };
+            save();
+            toast(`Ranking exportado a tu Drive: "${state.exported.name}".`, { type: 'success' });
+        } else {
+            toast(`Enviado. Busca "${title}" en tu Drive.`, { type: 'info' });
+        }
+    } catch (err) {
+        const msg =
+            err.code === 'OUTDATED'
+                ? 'Para exportar, actualiza tu Apps Script a la versión 6 (docs/APPS-SCRIPT.md).'
+                : err.code === 'OFFLINE'
+                  ? 'Sin conexión: no se ha podido exportar.'
+                  : `No se pudo exportar. ${err.message || ''}`.trim();
+        toast(msg, { type: 'error' });
+    } finally {
+        renderDuel();
+    }
 }
 
 function copyRankerResult() {

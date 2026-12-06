@@ -63,13 +63,39 @@ const theme = (type, sequence, title, link) => ({
     const page = await context.newPage();
     page.on('pageerror', e => results.push(`⚠️ pageerror: ${e.message}`));
     await context.route(/cdnjs|fonts\./, r => r.fulfill({ status: 200, body: '' }));
+    let serverVersion = 6;
+    const exportPosts = [];
     await context.route(/script\.google\.com/, r => {
-        const u = new URL(r.request().url());
+        const req = r.request();
+        if (req.method() === 'POST') {
+            const body = JSON.parse(req.postData() || '{}');
+            if (body.action === 'export_ranker') {
+                exportPosts.push(body);
+                return r.fulfill({
+                    status: 200,
+                    headers: cors,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        status: 'success',
+                        url: 'https://docs.google.com/spreadsheets/d/ABC',
+                        name: body.title,
+                        rows: body.rows.length
+                    })
+                });
+            }
+            return r.fulfill({
+                status: 200,
+                headers: cors,
+                contentType: 'application/json',
+                body: JSON.stringify({ status: 'success', data: [] })
+            });
+        }
+        const u = new URL(req.url());
         const cb = u.searchParams.get('callback');
         r.fulfill({
             status: 200,
             contentType: 'text/javascript',
-            body: `${cb}(${JSON.stringify(u.searchParams.get('action') === 'ping' ? { status: 'success', auth: 'ok' } : { status: 'success', data: [] })})`
+            body: `${cb}(${JSON.stringify(u.searchParams.get('action') === 'ping' ? { status: 'success', auth: 'ok', version: serverVersion } : { status: 'success', data: [] })})`
         });
     });
     const anisonRequests = [];
@@ -232,6 +258,79 @@ const theme = (type, sequence, title, link) => ({
         (await page.textContent('#toastRegion')).includes('no tiene datos') && (await page.isVisible('#step-1.active'))
     );
     await page.screenshot({ path: `${SHOTS}/4a-ranker-paso1.png` });
+
+    // ===== Exportar el resultado a Google Sheets =====
+    await page.evaluate(() => {
+        state = emptyRankerState();
+        state.kind = 'OP';
+        state.source = 'Otoño 2026';
+        state.items = [
+            { id: 'a', anime: 'Fate/Zero', label: 'Fate/Zero — OP2', song: 'to the beginning', artists: 'Kalafina', keep: true, stars: 3 },
+            { id: 'b', anime: 'Fate/Zero', label: 'Fate/Zero — OP1', song: 'oath sign', artists: 'LiSA', keep: true, stars: 3 },
+            {
+                id: 'c',
+                anime: 'Fate/stay night: UBW',
+                label: 'Fate/stay night: UBW — OP1',
+                song: 'Brave Shine',
+                artists: 'Aimer',
+                keep: true,
+                stars: 3
+            }
+        ];
+        startDuels();
+        // Orden final: c, a, b
+        const order = ['c', 'a', 'b'];
+        let guard = 0;
+        while (state.current && guard++ < 20) {
+            const cur = state.current;
+            const other = state.sorted[cur.tier][Math.floor((cur.lo + cur.hi) / 2)];
+            vote(order.indexOf(cur.id) < order.indexOf(other));
+        }
+        goToStep(4);
+    });
+    await page.waitForSelector('#btn-ranker-export');
+    check('Al terminar aparece "Exportar a Google Sheets"', await page.isVisible('#btn-ranker-export'));
+
+    // Apps Script antiguo (v5): avisa de actualizar y no envía nada
+    serverVersion = 5;
+    await page.reload();
+    await page.waitForSelector('#btn-ranker-export');
+    await page.click('#btn-ranker-export');
+    await page.waitForTimeout(400);
+    check(
+        'Con Apps Script v5 pide actualizar a la v6 y no envía nada',
+        (await page.textContent('#toastRegion')).includes('versión 6') && exportPosts.length === 0
+    );
+
+    // Apps Script v6 (la versión del servidor se lee al cargar la app)
+    serverVersion = 6;
+    await page.reload();
+    await page.waitForSelector('#btn-ranker-export');
+    await page.click('#btn-ranker-export');
+    await page.waitForSelector('.ranker-exported a');
+    const sent = exportPosts[0] || {};
+    check(
+        'Envía el ranking en orden con anime, canción y artista',
+        JSON.stringify(sent.rows) ===
+            JSON.stringify([
+                { anime: 'Fate/stay night: UBW', song: 'Brave Shine', artists: 'Aimer' },
+                { anime: 'Fate/Zero', song: 'to the beginning', artists: 'Kalafina' },
+                { anime: 'Fate/Zero', song: 'oath sign', artists: 'LiSA' }
+            ]),
+        JSON.stringify(sent.rows)
+    );
+    check(
+        'El archivo se llama con el tipo, la temporada y la fecha',
+        /^OTAKU HUB · Ranking de openings · Otoño 2026 · \d{4}-\d{2}-\d{2}$/.test(sent.title || ''),
+        sent.title
+    );
+    check(
+        'Deja el enlace al archivo de Drive (y lo recuerda)',
+        (await page.getAttribute('.ranker-exported a', 'href')) === 'https://docs.google.com/spreadsheets/d/ABC' &&
+            (await page.evaluate(() => JSON.parse(localStorage.getItem('ranker_data_v2')).exported.url)) ===
+                'https://docs.google.com/spreadsheets/d/ABC'
+    );
+    await page.screenshot({ path: `${SHOTS}/4a-ranker-exportado.png` });
 
     console.log(results.join('\n'));
     await browser.close();

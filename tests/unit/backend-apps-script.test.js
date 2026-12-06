@@ -122,7 +122,45 @@ const out = s => ({
     }
 });
 const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, CopyPasteType: {} },
+    SpreadsheetApp: {
+        getActiveSpreadsheet: () => ss,
+        CopyPasteType: {},
+        // Hoja de cálculo nueva (export_ranker): se guarda para comprobarla.
+        create: name => {
+            const sheet = {
+                name: 'Hoja 1',
+                values: null,
+                formats: [],
+                setName(n) {
+                    this.name = n;
+                },
+                getRange(r, c, h, w) {
+                    return {
+                        setValues: v => {
+                            sheet.values = v;
+                        },
+                        setNumberFormat: f => {
+                            sheet.formats.push({ r, c, h, w, f });
+                        },
+                        setFontWeight() {}
+                    };
+                },
+                setFrozenRows(n) {
+                    this.frozen = n;
+                },
+                autoResizeColumns() {}
+            };
+            const file = {
+                name,
+                sheet,
+                getSheets: () => [sheet],
+                getUrl: () => 'https://docs.google.com/spreadsheets/d/NEW',
+                getId: () => 'NEW'
+            };
+            ctx.created.push(file);
+            return file;
+        }
+    },
     ContentService: { createTextOutput: out, MimeType: { JSON: 'j', JAVASCRIPT: 'js' } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'secret' }) },
@@ -140,7 +178,8 @@ const ctx = {
     parseFloat,
     Date,
     Error,
-    console
+    console,
+    created: []
 };
 vm.createContext(ctx);
 vm.runInContext(
@@ -155,8 +194,8 @@ const ok = (n, c, x = '') => res.push(`${c ? '✅' : '❌'} ${n}${x ? ' — ' + 
 
 ok('Clave incorrecta rechazada (+retraso)', get({ key: 'bad', callback: 'cb' }).includes('UNAUTHORIZED') && ctx.slept);
 ok(
-    'Ping devuelve versión 5',
-    get({ key: 'secret', action: 'ping', callback: 'cb' }) === 'cb({"status":"success","auth":"ok","version":5})'
+    'Ping devuelve versión 6',
+    get({ key: 'secret', action: 'ping', callback: 'cb' }) === 'cb({"status":"success","auth":"ok","version":6})'
 );
 const r1 = post({ key: 'secret', action: 'read' });
 ok(
@@ -379,5 +418,51 @@ ok(
         const r = post({ key: 'secret', action: 'register_batch', target: 'anime', items: [{ anime: 'Ok' }, { anime: '' }] });
         return r.status === 'error' && sheets[0].data.length === n;
     })()
+);
+
+// ===== v6: exportar un ranking de openings/endings a un archivo nuevo =====
+const sheetsBefore = sheets.length;
+const exp = post({
+    key: 'secret',
+    action: 'export_ranker',
+    title: 'Ranking de openings · Otoño 2026',
+    rows: [
+        { anime: 'Fate/Zero', song: 'Brave Shine', artists: 'Aimer' },
+        { anime: '=LOVE no Anime', song: 'Sin Artista', artists: '' },
+        { anime: 'Sin Canción', song: '', artists: '' }
+    ]
+});
+const file = ctx.created[0];
+ok(
+    'export_ranker crea un archivo nuevo y devuelve su enlace',
+    exp.status === 'success' &&
+        exp.url === 'https://docs.google.com/spreadsheets/d/NEW' &&
+        file &&
+        file.name === 'Ranking de openings · Otoño 2026',
+    JSON.stringify(exp)
+);
+ok(
+    'export_ranker: columnas "#", "Anime", "Song" con "Canción" by Artista',
+    JSON.stringify(file.sheet.values) ===
+        JSON.stringify([
+            ['#', 'Anime', 'Song'],
+            [1, 'Fate/Zero', '"Brave Shine" by Aimer'],
+            [2, '=LOVE no Anime', '"Sin Artista"'],
+            [3, 'Sin Canción', '']
+        ]),
+    JSON.stringify(file.sheet.values)
+);
+ok(
+    'export_ranker: Anime y Song como texto literal (un "=LOVE" no es una fórmula)',
+    file.sheet.formats.some(f => f.c === 2 && f.w === 2 && f.h === 4 && f.f === '@')
+);
+ok('export_ranker no toca la hoja de OTAKU HUB', sheets.length === sheetsBefore && sheets[0].name === 'FULL LIST');
+ok(
+    'export_ranker rechaza un ranking vacío',
+    post({ key: 'secret', action: 'export_ranker', rows: [] }).status === 'error' && ctx.created.length === 1
+);
+ok(
+    'export_ranker exige la clave',
+    post({ key: 'bad', action: 'export_ranker', rows: [{ anime: 'X' }] }).status !== 'success' && ctx.created.length === 1
 );
 console.log(res.join('\n'));
