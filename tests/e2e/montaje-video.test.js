@@ -298,8 +298,21 @@ function makeVideo(file, seconds, fuerte) {
             if (fs.existsSync(out)) fs.unlinkSync(out);
         };
         run('bash', ['montar-video.sh'], 'Mac/Linux');
-        if (has('pwsh')) run('pwsh', ['-NoProfile', '-File', 'montar-video.ps1'], 'Windows (PowerShell)');
-        else results.push('ℹ️ PowerShell no está instalado aquí: el .ps1 no se ejecuta en esta máquina');
+        if (has('pwsh')) {
+            run('pwsh', ['-NoProfile', '-NonInteractive', '-File', 'montar-video.ps1'], 'Windows (PowerShell)');
+            if (results.some(x => x.startsWith('❌ Windows'))) {
+                const diag = spawnSync(
+                    'pwsh',
+                    [
+                        '-NoProfile',
+                        '-Command',
+                        "Write-Host 'hola'; $PSVersionTable.PSVersion.ToString(); $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./montar-video.ps1).Path, [ref]$null, [ref]$e); 'errores: ' + ($e | Out-String); Get-ChildItem -Recurse | Select-Object -ExpandProperty Name; & ./montar-video.ps1 *>&1 | Select-Object -First 40"
+                    ],
+                    { cwd: tmp, env: { ...process.env, OTAKU_NO_PAUSE: '1' }, encoding: 'utf8', timeout: 240000 }
+                );
+                results.push(`ℹ️ Diagnóstico PowerShell: [${diag.status}] ${(diag.stdout || '') + (diag.stderr || '')}`.slice(0, 3000));
+            }
+        } else results.push('ℹ️ PowerShell no está instalado aquí: el .ps1 no se ejecuta en esta máquina');
         // Falta un vídeo: se salta ese puesto y avisa.
         fs.unlinkSync(path.join(tmp, '02 - Anime Dos - OP1 - Dos.mp4'));
         const r = spawnSync('bash', ['montar-video.sh'], { cwd: tmp, encoding: 'utf8', timeout: 240000 });
