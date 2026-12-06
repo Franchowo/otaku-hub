@@ -1,0 +1,285 @@
+// Ranker: descargar los vídeos del ranking terminado.
+// 1) Chrome/Edge: se elige una carpeta y se guardan ahí, numerados.
+// 2) Plan B (sin selector de carpeta o AnimeThemes bloquea): scripts y lista.
+const { chromium } = require('playwright');
+const http = require('http'),
+    fs = require('fs'),
+    path = require('path');
+const { ROOT, OUTPUT: SHOTS } = require('../helpers');
+const server = http
+    .createServer((req, res) => {
+        let p = decodeURIComponent(req.url.split('?')[0]);
+        if (p === '/') p = '/index.html';
+        fs.readFile(path.join(ROOT, p), (e, d) => {
+            if (e) {
+                res.writeHead(404);
+                return res.end();
+            }
+            const t = {
+                '.html': 'text/html',
+                '.js': 'text/javascript',
+                '.css': 'text/css',
+                '.json': 'application/json',
+                '.png': 'image/png'
+            };
+            res.writeHead(200, { 'Content-Type': t[path.extname(p)] || 'application/octet-stream' });
+            res.end(d);
+        });
+    })
+    .listen(8785);
+const results = [];
+const check = (n, c, x = '') => results.push(`${c ? '✅' : '❌'} ${n}${x ? ' — ' + x : ''}`);
+
+// Selector de carpeta simulado: guarda lo escrito en window.__written.
+const FAKE_PICKER = () => {
+    window.__written = {};
+    window.__pickerCalls = 0;
+    window.showDirectoryPicker = async () => {
+        window.__pickerCalls++;
+        if (window.__pickerAbort) throw new DOMException('Cancelado', 'AbortError');
+        return {
+            name: 'OPs Otoño 2026',
+            getFileHandle: async name => ({
+                createWritable: async () => {
+                    const chunks = [];
+                    return new WritableStream({
+                        write(c) {
+                            chunks.push(...c);
+                        },
+                        close() {
+                            window.__written[name] = String.fromCharCode(...chunks);
+                        }
+                    });
+                }
+            })
+        };
+    };
+};
+
+// Ranking terminado: 3 con vídeo (uno .mp4) y 1 solo con YouTube.
+const FINISHED = () => {
+    state = emptyRankerState();
+    state.kind = 'OP';
+    state.source = 'Otoño 2026';
+    state.items = [
+        {
+            id: 'a',
+            anime: 'Fate/stay night: UBW',
+            slug: 'OP1',
+            label: 'x',
+            song: 'Brave Shine',
+            artists: 'Aimer',
+            video: 'https://v.example/UBW-OP1.webm',
+            keep: true,
+            stars: 3
+        },
+        { id: 'b', anime: 'Solo YouTube', slug: 'OP1', label: 'x', song: 'Sin Vídeo', keep: true, stars: 3 },
+        {
+            id: 'c',
+            anime: "JoJo's Bizarre Adventure",
+            slug: 'OP2',
+            label: 'x',
+            song: 'Bloody Stream',
+            video: 'https://v.example/JoJo-OP2.webm',
+            keep: true,
+            stars: 3
+        },
+        {
+            id: 'd',
+            anime: 'Frieren',
+            slug: 'OP1',
+            label: 'x',
+            song: 'Yuusha',
+            video: 'https://v.example/Frieren-OP1.mp4?x=1',
+            keep: true,
+            stars: 3
+        }
+    ];
+    state.result = ['a', 'b', 'c', 'd'];
+    state.step = 4;
+    save();
+    goToStep(4);
+};
+
+async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+    const page = await context.newPage();
+    page.on('pageerror', e => results.push(`⚠️ pageerror: ${e.message}`));
+    await context.route(/cdnjs|fonts\./, r => r.fulfill({ status: 200, body: '' }));
+    await context.route(/script\.google\.com/, r => {
+        const u = new URL(r.request().url());
+        const cb = u.searchParams.get('callback');
+        r.fulfill({
+            status: 200,
+            contentType: 'text/javascript',
+            body: `${cb}(${JSON.stringify({ status: 'success', auth: 'ok', data: [] })})`
+        });
+    });
+    const videoRequests = [];
+    await context.route(/v\.example/, r => {
+        videoRequests.push(r.request().url());
+        if (videos === 'blocked') return r.abort('failed');
+        const name = new URL(r.request().url()).pathname.slice(1);
+        r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'video/webm', body: `VIDEO:${name}` });
+    });
+    await context.addInitScript(() => {
+        try {
+            localStorage.setItem('otaku_hub_access_key', 'k');
+        } catch (e) {}
+    });
+    if (picker) await context.addInitScript(FAKE_PICKER);
+    else await context.addInitScript(() => delete window.showDirectoryPicker);
+    await page.goto('http://localhost:8785/#/opening-ranker');
+    await page.waitForTimeout(500);
+    await page.evaluate(FINISHED);
+    await page.waitForSelector('.ranker-final-actions');
+    return { context, page, videoRequests };
+}
+
+(async () => {
+    const browser = await chromium.launch();
+
+    // ===== 1) Carpeta elegida: descarga directa =====
+    let { context, page, videoRequests } = await newPage(browser);
+    check('Al terminar aparece "Descargar vídeos"', await page.isVisible('#btn-ranker-download'));
+    await page.click('#btn-ranker-download');
+    await page.waitForFunction(() => Object.keys(window.__written).length === 3, null, { timeout: 10000 });
+    const written = await page.evaluate(() => window.__written);
+    const names = Object.keys(written).sort();
+    check(
+        'Nombres con la posición del ranking, anime, número y canción (sin caracteres prohibidos)',
+        JSON.stringify(names) ===
+            JSON.stringify([
+                '01 - Fate stay night UBW - OP1 - Brave Shine.webm',
+                "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm",
+                '04 - Frieren - OP1 - Yuusha.mp4'
+            ]),
+        names.join(' | ')
+    );
+    check(
+        'Guarda el contenido de cada vídeo',
+        written['01 - Fate stay night UBW - OP1 - Brave Shine.webm'] === 'VIDEO:UBW-OP1.webm' &&
+            written['04 - Frieren - OP1 - Yuusha.mp4'] === 'VIDEO:Frieren-OP1.mp4'
+    );
+    check('No intenta descargar lo que solo tiene YouTube', videoRequests.length === 3);
+    await page.waitForTimeout(200);
+    const toastText = await page.textContent('#toastRegion');
+    check(
+        'Avisa de cuántos se guardaron y de los que solo están en YouTube',
+        toastText.includes('3 vídeos guardados') && toastText.includes('OPs Otoño 2026') && toastText.includes('1 sin vídeo'),
+        toastText.replace(/\s+/g, ' ').slice(0, 160)
+    );
+    check('Sin plan B cuando todo va bien', !(await page.$('#ranker-video-fallback')));
+
+    // Cancelar el selector no hace nada
+    await page.evaluate(() => {
+        window.__pickerAbort = true;
+    });
+    const before = videoRequests.length;
+    await page.click('#btn-ranker-download');
+    await page.waitForTimeout(300);
+    check(
+        'Cancelar el selector de carpeta no descarga ni ofrece el plan B',
+        videoRequests.length === before && !(await page.$('#ranker-video-fallback'))
+    );
+    await context.close();
+
+    // ===== 2) AnimeThemes bloquea la descarga desde la app =====
+    ({ context, page, videoRequests } = await newPage(browser, { videos: 'blocked' }));
+    await page.click('#btn-ranker-download');
+    await page.waitForSelector('#ranker-video-fallback');
+    check(
+        'Si AnimeThemes bloquea, ofrece el plan B y explica por qué',
+        (await page.textContent('#ranker-video-fallback')).includes('AnimeThemes no permite') && videoRequests.length === 1
+    );
+    check('No deja archivos a medias en la carpeta', (await page.evaluate(() => Object.keys(window.__written).length)) === 0);
+    await context.close();
+
+    // ===== 3) Navegador sin selector de carpeta: plan B directo =====
+    ({ context, page } = await newPage(browser, { picker: false }));
+    await page.click('#btn-ranker-download');
+    await page.waitForSelector('#ranker-video-fallback');
+    check(
+        'Sin selector de carpeta (Firefox, Safari, móvil): plan B',
+        (await page.textContent('#ranker-video-fallback')).includes('Chrome o Edge')
+    );
+    await page.screenshot({ path: `${SHOTS}/4a-ranker-plan-b.png`, fullPage: true });
+
+    const grab = async label => {
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click(`#ranker-video-fallback >> text=${label}`)]);
+        const file = await download.path();
+        return { name: download.suggestedFilename(), text: fs.readFileSync(file, 'utf8') };
+    };
+    const ps1 = await grab('Script para Windows');
+    check(
+        'Script de Windows: .ps1 con BOM, carpeta junto al script y un Invoke-WebRequest por vídeo',
+        ps1.name === 'descargar-videos.ps1' &&
+            ps1.text.charCodeAt(0) === 0xfeff &&
+            ps1.text.includes("$dir = Join-Path $PSScriptRoot 'Ranking de openings - Otoño 2026'") &&
+            (ps1.text.match(/Invoke-WebRequest/g) || []).length === 3,
+        ps1.text.slice(0, 200)
+    );
+    check(
+        "Script de Windows: comillas escapadas (JoJo's)",
+        ps1.text.includes("-OutFile (Join-Path $dir '03 - JoJo''s Bizarre Adventure - OP2 - Bloody Stream.webm')")
+    );
+    const sh = await grab('Script para Mac / Linux');
+    check(
+        'Script de Mac/Linux: curl por vídeo en la carpeta del ranking, comillas escapadas',
+        sh.name === 'descargar-videos.sh' &&
+            sh.text.startsWith('#!/bin/sh') &&
+            (sh.text.match(/curl -L --fail/g) || []).length === 3 &&
+            sh.text.includes("-o 'Ranking de openings - Otoño 2026/03 - JoJo'\\''s Bizarre Adventure - OP2 - Bloody Stream.webm'"),
+        sh.text.split('\n').slice(0, 6).join(' / ')
+    );
+    const txt = await grab('Lista de enlaces');
+    check(
+        'Lista de enlaces: uno por línea, en el orden del ranking',
+        txt.name === 'enlaces-videos.txt' &&
+            txt.text === 'https://v.example/UBW-OP1.webm\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
+        JSON.stringify(txt.text)
+    );
+
+    // El script de Mac/Linux funciona de verdad con sh (curl apuntando a un servidor local).
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'otaku-sh-'));
+    const runnable = sh.text
+        .replace(/https:\/\/v\.example\/[^']+/g, 'http://localhost:8785/index.html')
+        .replace(/curl -L --fail/g, "curl -sS --noproxy '*' -L --fail");
+    fs.writeFileSync(path.join(tmp, 'descargar-videos.sh'), runnable);
+    const { execFileSync } = require('child_process');
+    let shOk = false;
+    try {
+        await new Promise((resolve, reject) => {
+            require('child_process').execFile('sh', [path.join(tmp, 'descargar-videos.sh')], (err, out) =>
+                err ? reject(err) : resolve(out)
+            );
+        });
+        const outDir = path.join(tmp, 'Ranking de openings - Otoño 2026');
+        shOk =
+            fs.readdirSync(outDir).length === 3 &&
+            fs.existsSync(path.join(outDir, "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm"));
+    } catch (e) {
+        results.push(`❌ sh: ${e.message}`);
+    }
+    check('El script de Mac/Linux se ejecuta y crea los 3 archivos con sus nombres', shOk);
+    execFileSync('rm', ['-rf', tmp]);
+    await context.close();
+
+    // ===== 4) Sin ningún vídeo: no hay botón =====
+    ({ context, page } = await newPage(browser));
+    await page.evaluate(() => {
+        state.items.forEach(i => delete i.video);
+        renderDuel();
+    });
+    check('Sin vídeos no aparece el botón de descargar', !(await page.$('#btn-ranker-download')));
+    await context.close();
+
+    console.log(results.join('\n'));
+    await browser.close();
+    server.close();
+})().catch(e => {
+    console.error(e);
+    console.log(results.join('\n'));
+    server.close();
+    process.exit(1);
+});

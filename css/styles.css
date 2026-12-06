@@ -3336,6 +3336,27 @@ textarea {
 .ranker-help a {
     color: var(--neon-cyan);
 }
+.ranker-fallback {
+    margin-top: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+.ranker-fallback p {
+    margin: 0 0 var(--space-2);
+}
+.ranker-fallback-help {
+    margin: var(--space-2) 0 0;
+    padding-left: 1.2em;
+    font-size: 0.8rem;
+}
+.ranker-fallback code {
+    font-size: 0.8rem;
+    word-break: break-all;
+}
 .ranker-tag {
     display: inline-block;
     margin-left: 6px;
