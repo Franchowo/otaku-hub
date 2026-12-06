@@ -345,6 +345,7 @@ function renderPlantillas() {
         yearInput = document.getElementById('plantillasYear'),
         list = document.getElementById('plantillasList');
     if (!select || !list) return;
+    renderMontaje();
     if (!select.options.length) {
         select.innerHTML = Object.entries(PLANTILLA_TEMPLATES)
             .map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`)
@@ -374,6 +375,7 @@ function renderPlantillas() {
                 <label>Canción <input type="text" value="${esc(r.song)}" onchange="editPlantilla(${i}, 'song', this.value)"></label>
                 <label>Estudio <input type="text" value="${esc(r.studio)}" placeholder="UNKNOWN" onchange="editPlantilla(${i}, 'studio', this.value)"></label>
                 <label>Episodios <input type="text" value="${esc(r.episodes)}" placeholder="UNKNOWN" onchange="editPlantilla(${i}, 'episodes', this.value)"></label>
+                <label>Inicio del vídeo (s) <input type="text" inputmode="decimal" value="${esc(r.start || '')}" placeholder="auto" onchange="editPlantilla(${i}, 'start', this.value)"></label>
                 ${general ? `<label>Temporada <input type="text" value="${esc(r.seasonOverride || r.seasonLabel)}" onchange="editPlantilla(${i}, 'seasonOverride', this.value)"></label>` : ''}
                 <button type="button" class="chip-btn accent-cyan chip-btn--sm" onclick="downloadPlantilla(${i})">⬇️ PNG</button>
                 ${r.found ? '' : '<span class="plantilla-warn">Sin datos de AniList</span>'}
@@ -455,12 +457,7 @@ async function downloadAllPlantillas() {
         if (dir) toast(`${plantillas.rows.length} plantillas guardadas en "${dir.name}".`, { type: 'success' });
         else {
             // Nombre en ASCII: algunos navegadores ignoran nombres con «·» o acentos.
-            const base = (plantillas.file || 'plantillas')
-                .replace(/\.csv$/i, '')
-                .replace(/\s*·\s*/g, ' - ')
-                .normalize('NFD')
-                .replace(/[^\x20-\x7e]/g, '');
-            const zipName = safeFileName(base) + ' - plantillas.zip';
+            const zipName = plantillasBaseName() + ' - plantillas.zip';
             downloadBlob(makeZip(files), zipName);
             toast(`${files.length} plantillas en un ZIP.`, { type: 'success' });
         }

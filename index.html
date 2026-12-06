@@ -826,6 +826,40 @@
                 <p class="ranker-help ranker-help--small" id="plantillasFile"></p>
                 <p class="ranker-help" id="plantillasStatus" role="status" aria-live="polite"></p>
                 <div id="plantillasList" class="plantillas-list"></div>
+                <section id="plantillasMontaje" class="plantillas-montaje" hidden aria-labelledby="montajeTitulo">
+                    <h3 id="montajeTitulo">🎞️ Vídeo del top</h3>
+                    <p class="ranker-help">
+                        Monta el vídeo completo en tu ordenador: intro, los puestos del último al primero (cada uno con su OP/ED y su
+                        plantilla) y outro, con transiciones y el volumen igualado. De cada vídeo se cogen los segundos más intensos (suele
+                        ser el estribillo); si prefieres otro momento, escribe el segundo de inicio en «Inicio del vídeo».
+                    </p>
+                    <div class="plantillas-controls">
+                        <label
+                            >Puestos en el vídeo
+                            <input type="number" id="montajeCount" min="1" onchange="setMontajeOption('videoCount', this.value)"
+                        /></label>
+                        <label
+                            >Segundos por puesto
+                            <input type="number" id="montajeSeconds" min="3" max="60" onchange="setMontajeOption('seconds', this.value)"
+                        /></label>
+                        <button type="button" class="chip-btn accent-magenta" id="btn-montaje" onclick="prepararMontaje()">
+                            🎬 Preparar montaje
+                        </button>
+                    </div>
+                    <p class="ranker-help ranker-help--small" id="montajeResumen"></p>
+                    <ol class="montaje-pasos">
+                        <li>Descarga los vídeos del ranking en una carpeta (Ranker → «Descargar vídeos»).</li>
+                        <li>
+                            Pulsa «Preparar montaje» y elige esa misma carpeta: se guardan las plantillas, la intro, el outro y el script.
+                            (Sin Chrome o Edge se descarga un ZIP: descomprímelo dentro de esa carpeta).
+                        </li>
+                        <li>Solo la primera vez, instala FFmpeg: abre PowerShell y escribe <code>winget install --id Gyan.FFmpeg</code></li>
+                        <li>
+                            Clic derecho en <code>montar-video.ps1</code> → «Ejecutar con PowerShell». El vídeo aparece en la misma carpeta.
+                            En Mac o Linux: <code>bash montar-video.sh</code>
+                        </li>
+                    </ol>
+                </section>
             </div>
 
             <div id="recommendationsView" class="view">
@@ -1253,6 +1287,7 @@
         <script src="js/views/planificador.js"></script>
         <script src="js/views/ranker.js"></script>
         <script src="js/views/plantillas.js"></script>
+        <script src="js/views/montaje.js"></script>
         <script src="js/views/gacha.js"></script>
         <script src="js/views/work-sheet.js"></script>
         <script src="js/views/insights.js"></script>

@@ -1,0 +1,681 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <style>
+            @font-face {
+                font-family: Fredoka;
+                font-weight: 700;
+                src: url(/assets/fonts/fredoka-latin-700-normal.woff2) format('woff2');
+            }
+            @font-face {
+                font-family: Fredoka;
+                font-weight: 600;
+                src: url(/assets/fonts/fredoka-latin-600-normal.woff2) format('woff2');
+            }
+            @font-face {
+                font-family: Barlow;
+                font-weight: 700;
+                src: url(/assets/fonts/barlow-latin-700-normal.woff2) format('woff2');
+            }
+            @font-face {
+                font-family: Barlow;
+                font-weight: 600;
+                src: url(/assets/fonts/barlow-latin-600-normal.woff2) format('woff2');
+            }
+            html,
+            body {
+                margin: 0;
+                background: #000;
+            }
+            canvas {
+                display: block;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="c" width="1920" height="1080"></canvas>
+        <script>
+            // Intro y outro de KawaiiPatata. render(t) dibuja el fotograma del segundo t.
+            const KIND = new URLSearchParams(location.search).get('kind') || 'intro';
+            const SIZES = { intro: [1920, 1080], outro: [1920, 1080], avatar: [800, 800], banner: [2560, 1440] };
+            const [W, H] = SIZES[KIND];
+            const c = document.getElementById('c'),
+                ctx = c.getContext('2d');
+            c.width = W;
+            c.height = H;
+
+            const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+            const prog = (t, a, b) => clamp((t - a) / (b - a));
+            const lerp = (a, b, k) => a + (b - a) * k;
+            const easeOut = k => 1 - Math.pow(1 - k, 3);
+            const easeIn = k => k * k * k;
+            const easeInOut = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+            const easeBack = k => {
+                const s = 1.9;
+                return 1 + (s + 1) * Math.pow(k - 1, 3) + s * Math.pow(k - 1, 2);
+            };
+            const elastic = k => (k === 0 || k === 1 ? k : Math.pow(2, -10 * k) * Math.sin(((k * 10 - 0.75) * (2 * Math.PI)) / 3) + 1);
+
+            let s = 12345;
+            const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+            const PETALS = Array.from({ length: 46 }, () => ({
+                x: R() * W,
+                y: R() * H,
+                v: 60 + R() * 90,
+                sway: 20 + R() * 50,
+                f: 0.5 + R(),
+                r: R() * 6,
+                vr: (R() - 0.5) * 2,
+                size: 14 + R() * 16,
+                depth: 0.5 + R() * 0.7
+            }));
+            const SPARKS = Array.from({ length: 26 }, () => ({
+                x: R() * W,
+                y: R() * H,
+                p: R() * 3,
+                f: 0.8 + R() * 1.5,
+                size: 10 + R() * 22
+            }));
+
+            const BPM = KIND === 'intro' ? 150 : 120,
+                BEAT = 60 / BPM,
+                MUSIC_START = KIND === 'intro' ? 0.8 : 0.4;
+            const pulse = t => (t < MUSIC_START ? 0 : Math.exp(-(((t - MUSIC_START) % BEAT) / BEAT) * 6));
+
+            function background(t) {
+                const g = ctx.createRadialGradient(W / 2, H * 0.45, 50, W / 2, H * 0.45, W * 0.75);
+                if (KIND === 'intro' || KIND === 'avatar') {
+                    g.addColorStop(0, '#fff0f8');
+                    g.addColorStop(0.45, '#ffc2e2');
+                    g.addColorStop(1, '#b9a4ff');
+                } else {
+                    g.addColorStop(0, '#f6f0ff');
+                    g.addColorStop(0.5, '#d4c4ff');
+                    g.addColorStop(1, '#8fd3ff');
+                }
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, W, H);
+                // Rayos girando
+                ctx.save();
+                ctx.translate(W / 2, H * 0.45);
+                ctx.rotate(t * (KIND === 'intro' ? 0.18 : 0.08));
+                ctx.fillStyle = `rgba(255,255,255,${0.16 + 0.06 * pulse(t)})`;
+                for (let i = 0; i < 16; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.arc(0, 0, 1500, (i * Math.PI) / 8, (i * Math.PI) / 8 + Math.PI / 16);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                ctx.restore();
+                // Puntos de trama en las esquinas (estilo manga)
+                ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                for (let y = 0; y < H; y += 34)
+                    for (let x = (y / 34) % 2 ? 17 : 0; x < W; x += 34) {
+                        const d = Math.hypot((x - W / 2) / W, (y - H / 2) / H);
+                        const r = clamp((d - 0.42) * 22, 0, 6);
+                        if (r > 0.3) {
+                            ctx.beginPath();
+                            ctx.arc(x, y, r, 0, 7);
+                            ctx.fill();
+                        }
+                    }
+            }
+
+            function petal(p, t) {
+                const y = ((p.y + t * p.v) % (H + 80)) - 40;
+                const x = p.x + Math.sin(t * p.f + p.r) * p.sway + t * 25 * p.depth;
+                ctx.save();
+                ctx.translate((((x % (W + 60)) + W + 60) % (W + 60)) - 30, y);
+                ctx.rotate(p.r + t * p.vr);
+                ctx.scale(p.depth, p.depth * (0.6 + 0.4 * Math.abs(Math.sin(t * 2 + p.r))));
+                const z = p.size;
+                ctx.beginPath();
+                ctx.moveTo(0, z);
+                ctx.bezierCurveTo(-z, z * 0.3, -z * 0.7, -z * 0.8, -z * 0.15, -z);
+                ctx.lineTo(0, -z * 0.7);
+                ctx.lineTo(z * 0.15, -z);
+                ctx.bezierCurveTo(z * 0.7, -z * 0.8, z, z * 0.3, 0, z);
+                ctx.fillStyle = 'rgba(255,150,200,0.9)';
+                ctx.fill();
+                ctx.fillStyle = 'rgba(255,220,236,0.8)';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, z * 0.25, z * 0.55, 0, 0, 7);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            function star(x, y, r, a, color = '#ffffff') {
+                ctx.save();
+                ctx.globalAlpha = a;
+                ctx.translate(x, y);
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                for (let i = 0; i < 4; i++) {
+                    const ang = (i * Math.PI) / 2;
+                    ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+                    ctx.lineTo(Math.cos(ang + Math.PI / 4) * r * 0.22, Math.sin(ang + Math.PI / 4) * r * 0.22);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
+            function sparkles(t, a = 1) {
+                SPARKS.forEach(sp => {
+                    const k = Math.max(0, Math.sin(t * sp.f * 2 + sp.p * 6));
+                    star(sp.x, sp.y, sp.size * (0.4 + 0.6 * k), k * 0.9 * a);
+                });
+            }
+
+            function speedLines(t, a) {
+                if (a <= 0) return;
+                ctx.save();
+                ctx.translate(W / 2, H * 0.42);
+                let s2 = 99;
+                const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
+                ctx.fillStyle = `rgba(255,255,255,${a})`;
+                for (let i = 0; i < 90; i++) {
+                    const ang = r2() * Math.PI * 2,
+                        w = 0.004 + r2() * 0.012,
+                        inner = 330 + r2() * 220 + Math.sin(t * 40 + i) * 30;
+                    ctx.beginPath();
+                    ctx.moveTo(Math.cos(ang - w) * 1400, Math.sin(ang - w) * 1400);
+                    ctx.lineTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+                    ctx.lineTo(Math.cos(ang + w) * 1400, Math.sin(ang + w) * 1400);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            // Mascota: una patata kawaii con brote.
+            function potato(x, y, sc, { t = 0, squashY = 1, wave = null, blink = false } = {}) {
+                ctx.save();
+                ctx.translate(x, y);
+                // sombra
+                ctx.fillStyle = 'rgba(80,40,90,0.18)';
+                ctx.beginPath();
+                ctx.ellipse(0, 150 * sc, (150 * sc) / squashY, 22 * sc, 0, 0, 7);
+                ctx.fill();
+                ctx.translate(0, 130 * sc);
+                ctx.scale(sc / Math.sqrt(squashY), sc * squashY);
+                ctx.translate(0, -130);
+                ctx.lineJoin = ctx.lineCap = 'round';
+                const OUT = '#5a3a22';
+                // brazos
+                const arm = (side, ang) => {
+                    ctx.save();
+                    ctx.translate(side * 118, 60);
+                    ctx.rotate(ang);
+                    ctx.fillStyle = '#e9b46c';
+                    ctx.strokeStyle = OUT;
+                    ctx.lineWidth = 8;
+                    ctx.beginPath();
+                    ctx.ellipse(side * 34, 0, 40, 22, 0, 0, 7);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.restore();
+                };
+                // brote
+                ctx.strokeStyle = '#3c7a3c';
+                ctx.lineWidth = 9;
+                const sw = Math.sin(t * 2.2) * 0.15;
+                ctx.save();
+                ctx.translate(0, -118);
+                ctx.rotate(sw);
+                ctx.beginPath();
+                ctx.moveTo(0, 10);
+                ctx.quadraticCurveTo(4, -25, 0, -45);
+                ctx.stroke();
+                const leaf = dir => {
+                    ctx.save();
+                    ctx.translate(0, -45);
+                    ctx.rotate(dir * 0.9);
+                    ctx.fillStyle = '#86d97f';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.quadraticCurveTo(dir * 30, -40, dir * 70, -14);
+                    ctx.quadraticCurveTo(dir * 35, 10, 0, 0);
+                    ctx.fill();
+                    ctx.lineWidth = 7;
+                    ctx.stroke();
+                    ctx.restore();
+                };
+                leaf(-1);
+                leaf(1);
+                ctx.restore();
+                // cuerpo
+                const g = ctx.createRadialGradient(-50, -60, 20, 0, 0, 200);
+                g.addColorStop(0, '#fbe0a8');
+                g.addColorStop(0.6, '#eab56f');
+                g.addColorStop(1, '#cf9450');
+                ctx.fillStyle = g;
+                ctx.strokeStyle = OUT;
+                ctx.lineWidth = 10;
+                ctx.beginPath();
+                ctx.moveTo(0, -125);
+                ctx.bezierCurveTo(95, -132, 150, -70, 148, 5);
+                ctx.bezierCurveTo(152, 85, 95, 135, 5, 132);
+                ctx.bezierCurveTo(-90, 138, -152, 88, -150, 10);
+                ctx.bezierCurveTo(-155, -70, -95, -120, 0, -125);
+                ctx.fill();
+                ctx.stroke();
+                arm(-1, 0.35 + Math.sin(t * 3) * 0.08);
+                arm(1, wave !== null ? -1.25 + Math.sin(wave) * 0.5 : -0.35 - Math.sin(t * 3) * 0.08);
+                // manchitas
+                ctx.fillStyle = 'rgba(176,118,58,0.55)';
+                [
+                    [-95, -55, 9],
+                    [100, -30, 7],
+                    [70, 85, 8],
+                    [-60, 95, 6],
+                    [20, -95, 6]
+                ].forEach(([a, b, r]) => {
+                    ctx.beginPath();
+                    ctx.ellipse(a, b, r * 1.3, r, 0.4, 0, 7);
+                    ctx.fill();
+                });
+                // mejillas
+                ctx.fillStyle = 'rgba(255,120,150,0.55)';
+                ctx.beginPath();
+                ctx.ellipse(-82, 32, 26, 15, 0, 0, 7);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(82, 32, 26, 15, 0, 0, 7);
+                ctx.fill();
+                // ojos
+                const eye = ex => {
+                    ctx.save();
+                    ctx.translate(ex, -12);
+                    if (blink) {
+                        ctx.strokeStyle = '#2b1a33';
+                        ctx.lineWidth = 8;
+                        ctx.beginPath();
+                        ctx.arc(0, -4, 18, 0.2 * Math.PI, 0.8 * Math.PI);
+                        ctx.stroke();
+                    } else {
+                        ctx.fillStyle = '#2b1a33';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, 22, 30, 0, 0, 7);
+                        ctx.fill();
+                        ctx.fillStyle = '#7a4fd6';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 10, 15, 14, 0, 0, 7);
+                        ctx.fill();
+                        ctx.fillStyle = '#fff';
+                        ctx.beginPath();
+                        ctx.arc(-7, -10, 9, 0, 7);
+                        ctx.fill();
+                        ctx.beginPath();
+                        ctx.arc(8, 8, 4.5, 0, 7);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                };
+                eye(-50);
+                eye(50);
+                // boca ω
+                ctx.strokeStyle = '#2b1a33';
+                ctx.lineWidth = 7;
+                ctx.beginPath();
+                ctx.arc(-10, 30, 10, 0.1 * Math.PI, 0.9 * Math.PI);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(10, 30, 10, 0.1 * Math.PI, 0.9 * Math.PI);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Texto estilo logo anime: borde grueso y relleno degradado.
+            function logoText(text, x, y, size, { t = 0, start = 0, colors, wobble = true, align = 'center' } = {}) {
+                ctx.save();
+                ctx.font = `700 ${size}px Fredoka`;
+                ctx.textBaseline = 'alphabetic';
+                const letters = [...text];
+                const widths = letters.map(ch => ctx.measureText(ch).width);
+                const total = widths.reduce((a, b) => a + b, 0) + size * 0.05 * letters.length;
+                let cx = align === 'center' ? x - total / 2 : x;
+                letters.forEach((ch, i) => {
+                    const k = prog(t, start + i * 0.07, start + i * 0.07 + 0.45);
+                    const w = widths[i] + size * 0.05;
+                    if (k > 0 && ch !== ' ') {
+                        const sc = easeBack(k);
+                        const bob = wobble ? Math.sin(t * 4 - i * 0.55) * size * 0.035 * prog(t, start + 1, start + 1.5) : 0;
+                        ctx.save();
+                        ctx.translate(cx + w / 2, y + bob);
+                        ctx.rotate((1 - k) * 0.6 * (i % 2 ? 1 : -1));
+                        ctx.scale(sc, sc);
+                        const [c1, c2] = colors(i);
+                        const g = ctx.createLinearGradient(0, -size * 0.75, 0, size * 0.05);
+                        g.addColorStop(0, c1);
+                        g.addColorStop(1, c2);
+                        ctx.textAlign = 'center';
+                        ctx.lineJoin = 'round';
+                        ctx.fillStyle = 'rgba(60,30,90,0.35)';
+                        ctx.fillText(ch, size * 0.04, size * 0.06);
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = size * 0.26;
+                        ctx.strokeText(ch, 0, 0);
+                        ctx.strokeStyle = '#4a2f7a';
+                        ctx.lineWidth = size * 0.14;
+                        ctx.strokeText(ch, 0, 0);
+                        ctx.fillStyle = g;
+                        ctx.fillText(ch, 0, 0);
+                        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+                        ctx.beginPath();
+                        ctx.ellipse(-w * 0.18, -size * 0.55, size * 0.06, size * 0.03, -0.6, 0, 7);
+                        ctx.fill();
+                        ctx.restore();
+                    }
+                    cx += w;
+                });
+                ctx.restore();
+            }
+
+            const NAME_COLORS = i => (i < 6 ? ['#ffb3d9', '#ff4f9a'] : ['#ffe58f', '#f5a01a']);
+
+            function ribbon(text, cx, cy, k, size = 44) {
+                if (k <= 0) return;
+                ctx.save();
+                ctx.font = `700 ${size}px Barlow`;
+                ctx.letterSpacing = `${size * 0.12}px`;
+                const tw = ctx.measureText(text).width + 120;
+                const w = tw * easeOut(k),
+                    h = size * 1.7;
+                ctx.translate(cx, cy);
+                ctx.fillStyle = '#3a2366';
+                ctx.beginPath();
+                ctx.moveTo(-w / 2 - 40, -h / 2 + 12);
+                ctx.lineTo(-w / 2 - 10, 0 + 12);
+                ctx.lineTo(-w / 2 - 40, h / 2 + 12);
+                ctx.lineTo(w / 2 + 40, h / 2 + 12);
+                ctx.lineTo(w / 2 + 10, 12);
+                ctx.lineTo(w / 2 + 40, -h / 2 + 12);
+                ctx.closePath();
+                ctx.fill();
+                const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+                g.addColorStop(0, '#7b4dff');
+                g.addColorStop(1, '#ff4f9a');
+                ctx.fillStyle = g;
+                ctx.fillRect(-w / 2, -h / 2, w, h);
+                ctx.beginPath();
+                ctx.rect(-w / 2, -h / 2, w, h);
+                ctx.clip();
+                ctx.fillStyle = '#fff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.globalAlpha = prog(k, 0.6, 1);
+                ctx.fillText(text, size * 0.06, 2);
+                ctx.restore();
+            }
+
+            function intro(t) {
+                const zoom = 1 + 0.12 * easeIn(prog(t, 13.8, 15)) + 0.008 * pulse(t);
+                ctx.save();
+                ctx.translate(W / 2, H / 2);
+                ctx.scale(zoom, zoom);
+                ctx.translate(-W / 2, -H / 2);
+                background(t);
+                PETALS.forEach((p, i) => i % 3 === 0 && petal(p, t));
+                speedLines(t, 0.85 * (1 - prog(t, 1.2, 2.2)) * prog(t, 0.3, 0.6));
+                sparkles(t, prog(t, 2, 3));
+                // Mascota: cae, aplasta y rebota
+                const fall = prog(t, 0.55, 1.15);
+                let py = lerp(-320, 380, easeIn(fall));
+                let squash = 1;
+                if (t >= 1.15) {
+                    const k = prog(t, 1.15, 2.0);
+                    squash = 1 + (1 - elastic(k)) * -0.35;
+                    py = 380 + Math.sin(Math.max(0, t - 2) * 3.2) * 10;
+                }
+                const blink = t % 3.1 > 2.95;
+                potato(W / 2, py, 1.15, { t, squashY: squash, blink });
+                // Destellos al aterrizar
+                const land = prog(t, 1.15, 1.7);
+                if (land > 0 && land < 1) {
+                    for (let i = 0; i < 10; i++) {
+                        const a = (i / 10) * Math.PI * 2;
+                        star(
+                            W / 2 + Math.cos(a) * (180 + 160 * easeOut(land)),
+                            py + 120 + Math.sin(a) * (60 + 70 * easeOut(land)),
+                            26 * (1 - land),
+                            1 - land,
+                            i % 2 ? '#fff' : '#ffe58f'
+                        );
+                    }
+                }
+                logoText('KawaiiPatata', W / 2, 800, 190, { t, start: 1.7, colors: NAME_COLORS });
+                ribbon('ANIME RANKINGS', W / 2, 915, prog(t, 2.9, 3.5), 50);
+                PETALS.forEach((p, i) => i % 3 !== 0 && petal(p, t));
+                ctx.restore();
+                // Flash inicial y final
+                const white = Math.max(1 - prog(t, 0.1, 0.55), prog(t, 14.25, 15));
+                if (white > 0) {
+                    ctx.fillStyle = `rgba(255,255,255,${white})`;
+                    ctx.fillRect(0, 0, W, H);
+                }
+            }
+
+            function bell(x, y, r, ang) {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(ang);
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.moveTo(-r, r * 0.55);
+                ctx.quadraticCurveTo(-r * 0.75, r * 0.3, -r * 0.75, -r * 0.2);
+                ctx.quadraticCurveTo(-r * 0.7, -r, 0, -r);
+                ctx.quadraticCurveTo(r * 0.7, -r, r * 0.75, -r * 0.2);
+                ctx.quadraticCurveTo(r * 0.75, r * 0.3, r, r * 0.55);
+                ctx.closePath();
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(0, r * 0.72, r * 0.22, 0, 7);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            function roundRect(x, y, w, h, r) {
+                ctx.beginPath();
+                ctx.roundRect(x, y, w, h, r);
+            }
+
+            function outro(t) {
+                background(t);
+                PETALS.forEach((p, i) => i % 2 === 0 && petal(p, t));
+                sparkles(t, 0.8);
+                logoText('THANKS FOR WATCHING!', W / 2, 190, 112, {
+                    t,
+                    start: 0.3,
+                    colors: i => (i % 2 ? ['#ffb3d9', '#ff4f9a'] : ['#c9b3ff', '#7b4dff'])
+                });
+                // subtítulo
+                ctx.save();
+                ctx.globalAlpha = prog(t, 1.6, 2.1);
+                ctx.font = '600 46px Barlow';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#3a2366';
+                ctx.fillText('See you in the next top! ♪', W / 2, 270 + 20 * (1 - easeOut(prog(t, 1.6, 2.1))));
+                ctx.restore();
+                // Mascota saludando
+                const enter = easeBack(prog(t, 0.6, 1.3));
+                const blink = t % 3.4 > 3.25;
+                potato(lerp(-300, 470, enter), 500 + Math.sin(t * 3) * 8, 1.05, { t, wave: t > 1.3 ? (t - 1.3) * 9 : null, blink });
+                logoText('KawaiiPatata', 470, 790, 92, { t, start: 1.2, colors: NAME_COLORS, wobble: true });
+                // Botón de suscribirse
+                const bk = easeBack(prog(t, 2.0, 2.6));
+                const clickT = 4.4,
+                    clicked = t >= clickT;
+                const press = t >= clickT - 0.08 && t < clickT + 0.12 ? 0.92 : 1;
+                if (bk > 0) {
+                    ctx.save();
+                    ctx.translate(470, 915);
+                    ctx.scale(bk * press, bk * press);
+                    ctx.fillStyle = 'rgba(40,10,60,0.25)';
+                    roundRect(-215, -50, 440, 112, 56);
+                    ctx.fill();
+                    ctx.fillStyle = clicked ? '#5f5f6b' : '#ff0033';
+                    roundRect(-220, -58, 440, 112, 56);
+                    ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '700 48px Barlow';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.letterSpacing = '3px';
+                    ctx.fillText(clicked ? 'SUBSCRIBED' : 'SUBSCRIBE', -30, 2);
+                    const ring = clicked ? Math.sin((t - clickT) * 30) * 0.45 * Math.exp(-(t - clickT) * 2.5) : 0;
+                    bell(175, -2, 26, ring);
+                    ctx.restore();
+                }
+                // Cursor que pulsa
+                const ck = easeInOut(prog(t, 3.2, 4.2));
+                if (t > 3.2 && t < 6) {
+                    const cx = lerp(900, 545, ck),
+                        cy = lerp(1120, 935, ck);
+                    ctx.save();
+                    ctx.globalAlpha = 1 - prog(t, 5.2, 6);
+                    ctx.translate(cx, cy);
+                    ctx.scale(press === 1 ? 1 : 0.9, press === 1 ? 1 : 0.9);
+                    ctx.fillStyle = '#fff';
+                    ctx.strokeStyle = '#222';
+                    ctx.lineWidth = 4;
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(0, 62);
+                    ctx.lineTo(15, 48);
+                    ctx.lineTo(27, 74);
+                    ctx.lineTo(38, 69);
+                    ctx.lineTo(26, 44);
+                    ctx.lineTo(46, 44);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.restore();
+                    if (clicked && t < clickT + 0.6) {
+                        const k = prog(t, clickT, clickT + 0.6);
+                        for (let i = 0; i < 8; i++) {
+                            const a = (i * Math.PI) / 4;
+                            star(545 + Math.cos(a) * 120 * k, 935 + Math.sin(a) * 80 * k, 20 * (1 - k), 1 - k, '#ffe58f');
+                        }
+                    }
+                }
+                // Huecos para las pantallas finales de YouTube (vídeos recomendados)
+                [
+                    [1060, 360],
+                    [1060, 700]
+                ].forEach(([x, y], i) => {
+                    const k = easeBack(prog(t, 1.0 + i * 0.25, 1.6 + i * 0.25));
+                    if (k <= 0) return;
+                    const w = 640,
+                        h = 300;
+                    ctx.save();
+                    ctx.translate(x + w / 2 + 40, y + h / 2 - 20);
+                    ctx.scale(k, k);
+                    ctx.shadowColor = 'rgba(123,77,255,0.6)';
+                    ctx.shadowBlur = 30 + 15 * pulse(t);
+                    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                    roundRect(-w / 2, -h / 2, w, h, 28);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 8;
+                    ctx.stroke();
+                    ctx.fillStyle = 'rgba(58,35,102,0.35)';
+                    ctx.beginPath();
+                    ctx.moveTo(-28, -40);
+                    ctx.lineTo(42, 0);
+                    ctx.lineTo(-28, 40);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                });
+                PETALS.forEach((p, i) => i % 2 === 1 && petal(p, t));
+                const fadeIn = 1 - prog(t, 0, 0.5),
+                    fadeOut = prog(t, 14, 15);
+                const black = Math.max(fadeIn, fadeOut);
+                if (black > 0) {
+                    ctx.fillStyle = `rgba(0,0,0,${black})`;
+                    ctx.fillRect(0, 0, W, H);
+                }
+            }
+
+            function note(x, y, size, rot, color) {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(rot);
+                ctx.fillStyle = color;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = size * 0.12;
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, size * 0.32, size * 0.24, -0.4, 0, 7);
+                ctx.stroke();
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(size * 0.75, -size * 0.18, size * 0.32, size * 0.24, -0.4, 0, 7);
+                ctx.stroke();
+                ctx.fill();
+                ctx.fillRect(size * 0.22, -size * 1.1, size * 0.12, size * 1.1);
+                ctx.fillRect(size * 0.97, -size * 1.28, size * 0.12, size * 1.1);
+                ctx.beginPath();
+                ctx.moveTo(size * 0.22, -size * 1.1);
+                ctx.lineTo(size * 1.09, -size * 1.28);
+                ctx.lineTo(size * 1.09, -size * 1.02);
+                ctx.lineTo(size * 0.22, -size * 0.84);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            function avatar(t) {
+                background(t);
+                PETALS.slice(0, 14).forEach(p => petal(p, t));
+                [
+                    [150, 170, 34],
+                    [660, 190, 26],
+                    [640, 600, 30],
+                    [170, 620, 22],
+                    [400, 95, 18]
+                ].forEach(([x, y, r]) => star(x, y, r, 0.95));
+                star(560, 300, 40, 1, '#ffe58f');
+                potato(400, 395, 1.38, { t: 0.3 });
+            }
+
+            function banner(t) {
+                background(t);
+                PETALS.forEach(p => petal(p, t));
+                sparkles(t, 1);
+                const notes = [
+                    [300, 450, 70, -0.2, '#ff7eb6'],
+                    [2250, 420, 80, 0.2, '#9b7bff'],
+                    [420, 1050, 60, 0.15, '#9b7bff'],
+                    [2150, 1060, 64, -0.15, '#ff7eb6'],
+                    [1280, 300, 46, 0.1, '#ffb347'],
+                    [1290, 1180, 50, -0.1, '#ffb347']
+                ];
+                notes.forEach(n => note(...n));
+                potato(700, 690, 0.95, { t: 0.3 });
+                star(850, 545, 34, 1, '#ffe58f');
+                logoText('KawaiiPatata', 1440, 755, 150, { t: 10, start: 0, colors: NAME_COLORS, wobble: false });
+                ribbon('ANIME RANKINGS', 1440, 850, 1, 40);
+                if (new URLSearchParams(location.search).get('safe')) {
+                    ctx.strokeStyle = 'red';
+                    ctx.lineWidth = 4;
+                    ctx.strokeRect(507, 508, 1546, 423);
+                }
+            }
+
+            window.render = t => {
+                ctx.save();
+                ({ intro, outro, avatar, banner })[KIND](t);
+                ctx.restore();
+            };
+            window.ready = Promise.all([
+                document.fonts.load('700 100px Fredoka'),
+                document.fonts.load('700 40px Barlow'),
+                document.fonts.load('600 40px Barlow')
+            ]).then(() => true);
+        </script>
+    </body>
+</html>
