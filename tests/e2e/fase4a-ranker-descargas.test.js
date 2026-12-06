@@ -70,6 +70,7 @@ const FINISHED = () => {
             song: 'Brave Shine',
             artists: 'Aimer',
             video: 'https://v.example/UBW-OP1.webm',
+            download: 'https://v.example/UBW-OP1-NCBD1080.webm',
             keep: true,
             stars: 3
         },
@@ -157,8 +158,8 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         names.join(' | ')
     );
     check(
-        'Guarda el contenido de cada vídeo',
-        written['01 - Fate stay night UBW - OP1 - Brave Shine.webm'] === 'VIDEO:UBW-OP1.webm' &&
+        'Guarda el contenido de cada vídeo (la versión sin créditos si la hay)',
+        written['01 - Fate stay night UBW - OP1 - Brave Shine.webm'] === 'VIDEO:UBW-OP1-NCBD1080.webm' &&
             written['04 - Frieren - OP1 - Yuusha.mp4'] === 'VIDEO:Frieren-OP1.mp4'
     );
     check('No intenta descargar lo que solo tiene YouTube', videoRequests.length === 3);
@@ -236,7 +237,8 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     check(
         'Lista de enlaces: uno por línea, en el orden del ranking',
         txt.name === 'enlaces-videos.txt' &&
-            txt.text === 'https://v.example/UBW-OP1.webm\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
+            txt.text ===
+                'https://v.example/UBW-OP1-NCBD1080.webm\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
         JSON.stringify(txt.text)
     );
 
@@ -265,10 +267,53 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     execFileSync('rm', ['-rf', tmp]);
     await context.close();
 
-    // ===== 4) Sin ningún vídeo: no hay botón =====
+    // ===== 4) Elección del vídeo de AnimeThemes =====
+    ({ context, page } = await newPage(browser));
+    const picked = await page.evaluate(() =>
+        parseAnimeThemes(
+            {
+                animethemes: [
+                    {
+                        type: 'OP',
+                        sequence: 1,
+                        slug: 'OP1',
+                        animethemeentries: [
+                            {
+                                videos: [
+                                    { link: 'https://v/A-OP1.webm', resolution: 720, nc: false, overlap: 'None' },
+                                    { link: 'https://v/A-OP1-NCBD1080.webm', resolution: 1080, nc: true, overlap: 'None' },
+                                    { link: 'https://v/A-OP1-NC.webm', resolution: 480, nc: true, overlap: 'Over' }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        type: 'OP',
+                        sequence: 2,
+                        slug: 'OP2',
+                        animethemeentries: [{ videos: [{ link: 'https://v/A-OP2.webm', resolution: 720, nc: false }] }]
+                    }
+                ]
+            },
+            'OP'
+        )
+    );
+    check(
+        'Escuchar usa el vídeo más ligero (≥480p); descargar, el sin créditos de más calidad (o el único que haya)',
+        picked[0].video === 'https://v/A-OP1-NC.webm' &&
+            picked[0].download === 'https://v/A-OP1-NCBD1080.webm' &&
+            picked[1].download === 'https://v/A-OP2.webm',
+        JSON.stringify(picked.map(p => [p.video, p.download]))
+    );
+    await context.close();
+
+    // ===== 5) Sin ningún vídeo: no hay botón =====
     ({ context, page } = await newPage(browser));
     await page.evaluate(() => {
-        state.items.forEach(i => delete i.video);
+        state.items.forEach(i => {
+            delete i.video;
+            delete i.download;
+        });
         renderDuel();
     });
     check('Sin vídeos no aparece el botón de descargar', !(await page.$('#btn-ranker-download')));

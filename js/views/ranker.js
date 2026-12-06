@@ -245,6 +245,7 @@ async function startApp() {
                         song: t.song,
                         artists: t.artists,
                         video: t.video,
+                        download: t.download,
                         keep: true,
                         stars: 0
                     })
@@ -411,6 +412,7 @@ async function importAnisonSeason() {
                 song: e.song,
                 artists: e.artists,
                 video: theme ? theme.video : null,
+                download: theme ? theme.download : null,
                 ongoing: e.ongoing,
                 keep: true,
                 stars: 0
@@ -472,6 +474,10 @@ function parseAnimeThemes(anime, kind = 'OP') {
             // El vídeo más ligero que siga viéndose bien (480p o más) para no gastar datos.
             const videos = (entry.videos || []).filter(v => v.link).sort((a, b) => (a.resolution || 9999) - (b.resolution || 9999));
             const video = videos.find(v => (v.resolution || 0) >= 480) || videos[videos.length - 1] || null;
+            // Para descargar (y montar el vídeo del top): sin créditos y con la mejor calidad.
+            const all = (t.animethemeentries || []).flatMap(e => e.videos || []).filter(v => v.link);
+            const score = v => (v.nc ? 10000 : 0) + (String(v.overlap || 'None') === 'None' ? 5000 : 0) + (v.resolution || 0);
+            const best = all.sort((a, b) => score(b) - score(a))[0] || video;
             return {
                 slug: t.slug || `${kind}${t.sequence || ''}`,
                 song: t.song?.title || '',
@@ -479,7 +485,8 @@ function parseAnimeThemes(anime, kind = 'OP') {
                     .map(a => a.name)
                     .filter(Boolean)
                     .join(', '),
-                video: video ? video.link : null
+                video: video ? video.link : null,
+                download: best ? best.link : null
             };
         });
 }
@@ -799,10 +806,11 @@ function rankerVideoList() {
         .map((id, i) => ({ pos: i + 1, item: itemById(id) }))
         .filter(v => v.item && v.item.video)
         .map(v => {
-            const m = String(v.item.video).match(/\.(webm|mp4)(?:$|\?)/i);
+            const url = v.item.download || v.item.video;
+            const m = String(url).match(/\.(webm|mp4)(?:$|\?)/i);
             const ext = m ? m[1].toLowerCase() : 'webm';
             const parts = [String(v.pos).padStart(width, '0'), v.item.anime, v.item.slug, v.item.song].filter(Boolean);
-            return { ...v, url: v.item.video, file: `${safeFileName(parts.join(' - '))}.${ext}` };
+            return { ...v, url, file: `${safeFileName(parts.join(' - '))}.${ext}` };
         });
 }
 
