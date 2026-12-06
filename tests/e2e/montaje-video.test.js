@@ -272,8 +272,14 @@ function makeVideo(file, seconds, fuerte) {
         // 2 - 0.8 (intro) + 3 × 4 + 0.6 (puestos) - 0.8 + 2 (outro)
         const expected = 2 - 0.8 + 12.6 - 0.8 + 2;
         const run = (cmd, args, label) => {
-            const r = spawnSync(cmd, args, { cwd: tmp, env: { ...process.env, OTAKU_NO_PAUSE: '1' }, encoding: 'utf8', timeout: 240000 });
-            const log = `${r.stdout || ''}${r.stderr || ''}`;
+            const r = spawnSync(cmd, args, {
+                cwd: tmp,
+                env: { ...process.env, OTAKU_NO_PAUSE: '1' },
+                encoding: 'utf8',
+                timeout: 240000,
+                maxBuffer: 64 * 1024 * 1024
+            });
+            const log = `[salida ${r.status}${r.signal ? ' ' + r.signal : ''}${r.error ? ' ' + r.error.message : ''}] ${r.stdout || ''}${r.stderr || ''}`;
             const ok = r.status === 0 && fs.existsSync(out);
             const p = ok ? probe() : null;
             check(
