@@ -5284,3 +5284,25 @@ textarea {
         grid-template-columns: 1fr;
     }
 }
+
+/* Montaje del vídeo del top */
+.plantillas-montaje {
+    margin-top: var(--space-4);
+    padding: var(--space-3);
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+}
+.plantillas-montaje h3 {
+    margin-top: 0;
+    text-align: center;
+}
+.montaje-pasos {
+    max-width: 760px;
+    margin: var(--space-2) auto 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    line-height: 1.6;
+}
+.montaje-pasos code {
+    user-select: all;
+}

@@ -35,6 +35,8 @@ jobs:
       - run: npm ci
       - name: Instalar Chromium para las pruebas
         run: npx playwright install --with-deps chromium
+      - name: Instalar FFmpeg (para probar el montaje del vídeo del top)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg bc
       - name: ESLint
         run: npm run lint
       - name: Formato (Prettier)
