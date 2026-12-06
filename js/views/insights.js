@@ -371,7 +371,7 @@ function computeAchievements(items, extras = {}) {
             cat: 'Herramientas',
             icon: '🎵',
             name: 'Melómano',
-            desc: 'Completar un ranking en el Opening Ranker',
+            desc: 'Completar un ranking de openings o endings',
             value: ranker && ranker.result && ranker.result.length ? 1 : 0,
             goal: 1,
             binary: true

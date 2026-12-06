@@ -3282,6 +3282,71 @@ textarea {
 .ranker-import select {
     width: auto;
 }
+.ranker-kind {
+    display: flex;
+    justify-content: center;
+    gap: 0;
+    margin: 0 auto var(--space-3);
+    width: fit-content;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.ranker-kind label {
+    position: relative;
+    padding: 8px 20px;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+.ranker-kind input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+}
+.ranker-kind label:has(input:checked) {
+    background: var(--neon-cyan);
+    color: var(--on-accent);
+}
+.ranker-kind label:has(input:focus-visible) {
+    outline: 2px solid var(--neon-cyan);
+    outline-offset: -4px;
+}
+.ranker-season {
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    padding: var(--space-3);
+    margin-bottom: var(--space-4);
+    text-align: center;
+}
+.ranker-season h3 {
+    margin: 0 0 var(--space-2);
+    font-size: 1rem;
+}
+.ranker-season .ranker-import {
+    margin-bottom: var(--space-2);
+}
+.ranker-help--small {
+    font-size: 0.8rem;
+    margin: 0;
+}
+.ranker-help a {
+    color: var(--neon-cyan);
+}
+.ranker-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    vertical-align: middle;
+    background: rgba(var(--fg-rgb), 0.1);
+    color: var(--text-muted);
+}
 .ranker-list {
     display: flex;
     flex-direction: column;

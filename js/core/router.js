@@ -27,7 +27,12 @@ const VIEW_META = {
         icon: '🏆',
         desc: 'Ordena lo que has visto este año y exporta la tierlist.'
     },
-    rankerView: { slug: 'opening-ranker', label: 'Openings', icon: '⚔️', desc: 'Escucha tus openings y ordénalos a base de duelos.' },
+    rankerView: {
+        slug: 'opening-ranker',
+        label: 'OP y ED',
+        icon: '⚔️',
+        desc: 'Escucha openings o endings (también una temporada entera) y ordénalos a base de duelos.'
+    },
     planificadorView: { slug: 'planificador', label: 'Planificador', icon: '📅', desc: 'Marca qué quieres ver de cada temporada.' },
     recommendationsView: {
         slug: 'recomendaciones',
