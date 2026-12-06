@@ -60,9 +60,11 @@ $Segundos = __SEGUNDOS__        # duración de cada puesto
 $Inicios = @{ __INICIOS__ }   # puesto = segundo de inicio a mano (el resto, automático)
 $T = 0.6; $TIn = 0.8; $TOut = 0.8
 
+# Mensajes por la consola (Write-Host puede perderse al salir con exit).
+function Say($m) { [Console]::Out.WriteLine($m); [Console]::Out.Flush() }
 function Fin($msg) {
-    Write-Host ''
-    Write-Host $msg
+    Say ''
+    Say $msg
     if (-not $env:OTAKU_NO_PAUSE) { Read-Host 'Pulsa Intro para cerrar' | Out-Null }
     exit
 }
@@ -100,8 +102,8 @@ function MejorInicio($f, $dur) {
 }
 
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-    Write-Host 'Falta FFmpeg. Instálalo una sola vez: abre PowerShell y escribe'
-    Write-Host '    winget install --id Gyan.FFmpeg'
+    Say 'Falta FFmpeg. Instálalo una sola vez: abre PowerShell y escribe'
+    Say '    winget install --id Gyan.FFmpeg'
     Fin 'Después cierra esta ventana y vuelve a ejecutar el script.'
 }
 foreach ($x in 'intro.mp4', 'outro.mp4') {
@@ -109,11 +111,12 @@ foreach ($x in 'intro.mp4', 'outro.mp4') {
 }
 $lista = @()
 for ($p = $Puestos; $p -ge 1; $p--) {
-    $v = Buscar $Dir $p @('.webm', '.mp4', '.mkv')
-    $t = Buscar (Join-Path $Dir 'plantillas') $p @('.png')
-    if (-not $v) { Write-Host ('Aviso: falta el vídeo del puesto ' + $p + ' (se salta).'); continue }
-    if (-not $t) { Write-Host ('Aviso: falta la plantilla del puesto ' + $p + ' (se salta).'); continue }
-    $lista += [pscustomobject]@{ Pos = $p; Video = $v.FullName; Plantilla = $t.FullName }
+    # Ojo: en PowerShell $t y $T son la misma variable; por eso estos nombres.
+    $vid = Buscar $Dir $p @('.webm', '.mp4', '.mkv')
+    $png = Buscar (Join-Path $Dir 'plantillas') $p @('.png')
+    if (-not $vid) { Say ('Aviso: falta el vídeo del puesto ' + $p + ' (se salta).'); continue }
+    if (-not $png) { Say ('Aviso: falta la plantilla del puesto ' + $p + ' (se salta).'); continue }
+    $lista += [pscustomobject]@{ Pos = $p; Video = $vid.FullName; Plantilla = $png.FullName }
 }
 if ($lista.Count -eq 0) { Fin 'No hay ningún puesto con vídeo y plantilla. ¿Está el script en la carpeta de los vídeos?' }
 
@@ -127,15 +130,15 @@ try {
         $it = $lista[$i]
         $dur = Dur $it.Video
         if ($Inicios.ContainsKey($it.Pos)) { $ini = [double]$Inicios[$it.Pos] } else { $ini = MejorInicio $it.Video $dur }
-        Write-Host ('[' + ($i + 1) + '/' + $n + '] Puesto ' + $it.Pos + ' desde el segundo ' + (Num $ini))
+        Say ('[' + ($i + 1) + '/' + $n + '] Puesto ' + $it.Pos + ' desde el segundo ' + (Num $ini))
         FF -ss (Num $ini) -t $len -i $it.Video -filter_complex '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1,format=yuv420p[o];[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,afade=t=in:d=0.25[a]' -map '[o]' -map '[a]' -t $len -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp ('p' + $i + '.mkv'))
         Copy-Item -LiteralPath $it.Plantilla -Destination (Join-Path $Tmp ('t' + $i + '.png'))
     }
-    Write-Host 'Preparando intro y outro...'
+    Say 'Preparando intro y outro...'
     foreach ($x in 'intro', 'outro') {
         FF -i (Join-Path $Dir ($x + '.mp4')) -vf 'fps=30,format=yuv420p' -af 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ac 2 (Join-Path $Tmp ($x + '.mkv'))
     }
-    Write-Host 'Montando los puestos...'
+    Say 'Montando los puestos...'
     $inputs = @()
     for ($k = 0; $k -lt $n; $k++) { $inputs += @('-i', (Join-Path $Tmp ('p' + $k + '.mkv'))) }
     for ($k = 0; $k -lt $n; $k++) { $inputs += @('-loop', '1', '-framerate', '30', '-t', $len, '-i', (Join-Path $Tmp ('t' + $k + '.png'))) }
@@ -151,7 +154,7 @@ try {
     }
     $fc += '[' + $pv + '][' + $pt + ']overlay=0:0:format=auto,format=yuv420p[vout];[' + $pa + ']anull[aout]'
     FF @inputs -filter_complex $fc -map '[vout]' -map '[aout]' -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp 'centro.mkv')
-    Write-Host 'Uniendo intro, puestos y outro...'
+    Say 'Uniendo intro, puestos y outro...'
     $di = Dur (Join-Path $Tmp 'intro.mkv')
     $dm = Dur (Join-Path $Tmp 'centro.mkv')
     $o1 = Num ($di - $TIn)
