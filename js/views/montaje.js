@@ -69,6 +69,7 @@ function Fin($msg) {
     exit
 }
 function Num($x) { ([double]$x).ToString('0.###', $Inv) }
+# Las opciones con «:» (como '-c:v') van entre comillas: si no, PowerShell las parte en dos.
 function FF {
     & ffmpeg -nostdin -hide_banner -v error -y @args
     if ($LASTEXITCODE -ne 0) { throw 'FFmpeg ha fallado (mira el mensaje de arriba).' }
@@ -82,14 +83,14 @@ function Buscar($carpeta, $pos, $exts) {
 }
 # Los segundos más intensos (suele ser el estribillo), a partir del segundo 20.
 function MejorInicio($f, $dur) {
-    if ($dur -lt 20 + $Segundos + $T) { return [math]::Max(0, $dur - $Segundos - $T) }
+    if ($dur -lt 20 + $Segundos + $T) { return [math]::Max(0.0, $dur - $Segundos - $T) }
     $lines = & ffmpeg -nostdin -v error -i $f -vn -af 'aresample=8000,asetnsamples=4000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-' -f null -
     $e = New-Object System.Collections.Generic.List[double]
     foreach ($l in $lines) {
         if ($l -match 'RMS_level=(.+)$') {
             $db = 0.0
             if (-not [double]::TryParse($Matches[1].Trim(), [Globalization.NumberStyles]::Float, $Inv, [ref]$db)) { $db = -90 }
-            $e.Add([math]::Pow(10, [math]::Max($db, -90) / 10))
+            $e.Add([math]::Pow(10, [math]::Max($db, -90.0) / 10))
         }
     }
     $w = [int]($Segundos * 2); $best = -1; $bs = 20
@@ -131,12 +132,12 @@ try {
         $dur = Dur $it.Video
         if ($Inicios.ContainsKey($it.Pos)) { $ini = [double]$Inicios[$it.Pos] } else { $ini = MejorInicio $it.Video $dur }
         Say ('[' + ($i + 1) + '/' + $n + '] Puesto ' + $it.Pos + ' desde el segundo ' + (Num $ini))
-        FF -ss (Num $ini) -t $len -i $it.Video -filter_complex '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1,format=yuv420p[o];[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,afade=t=in:d=0.25[a]' -map '[o]' -map '[a]' -t $len -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp ('p' + $i + '.mkv'))
+        FF -ss (Num $ini) -t $len -i $it.Video -filter_complex '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1,format=yuv420p[o];[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,afade=t=in:d=0.25[a]' -map '[o]' -map '[a]' -t $len '-c:v' libx264 -preset veryfast -crf 16 '-c:a' pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp ('p' + $i + '.mkv'))
         Copy-Item -LiteralPath $it.Plantilla -Destination (Join-Path $Tmp ('t' + $i + '.png'))
     }
     Say 'Preparando intro y outro...'
     foreach ($x in 'intro', 'outro') {
-        FF -i (Join-Path $Dir ($x + '.mp4')) -vf 'fps=30,format=yuv420p' -af 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ac 2 (Join-Path $Tmp ($x + '.mkv'))
+        FF -i (Join-Path $Dir ($x + '.mp4')) -vf 'fps=30,format=yuv420p' -af 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' '-c:v' libx264 -preset veryfast -crf 16 '-c:a' pcm_s16le -ac 2 (Join-Path $Tmp ($x + '.mkv'))
     }
     Say 'Montando los puestos...'
     $inputs = @()
@@ -153,14 +154,14 @@ try {
         $pv = 'v' + $k; $pa = 'a' + $k; $pt = 'tt' + $k
     }
     $fc += '[' + $pv + '][' + $pt + ']overlay=0:0:format=auto,format=yuv420p[vout];[' + $pa + ']anull[aout]'
-    FF @inputs -filter_complex $fc -map '[vout]' -map '[aout]' -c:v libx264 -preset veryfast -crf 16 -c:a pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp 'centro.mkv')
+    FF @inputs -filter_complex $fc -map '[vout]' -map '[aout]' '-c:v' libx264 -preset veryfast -crf 16 '-c:a' pcm_s16le -ar 48000 -ac 2 (Join-Path $Tmp 'centro.mkv')
     Say 'Uniendo intro, puestos y outro...'
     $di = Dur (Join-Path $Tmp 'intro.mkv')
     $dm = Dur (Join-Path $Tmp 'centro.mkv')
     $o1 = Num ($di - $TIn)
     $o2 = Num ($di - $TIn + $dm - $TOut)
     $fc = '[0:v][1:v]xfade=transition=fadewhite:duration=' + (Num $TIn) + ':offset=' + $o1 + '[x1];[x1][2:v]xfade=transition=fade:duration=' + (Num $TOut) + ':offset=' + $o2 + ',format=yuv420p[v];[0:a][1:a]acrossfade=d=' + (Num $TIn) + '[y1];[y1][2:a]acrossfade=d=' + (Num $TOut) + '[a]'
-    FF -i (Join-Path $Tmp 'intro.mkv') -i (Join-Path $Tmp 'centro.mkv') -i (Join-Path $Tmp 'outro.mkv') -filter_complex $fc -map '[v]' -map '[a]' -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -movflags +faststart $Salida
+    FF -i (Join-Path $Tmp 'intro.mkv') -i (Join-Path $Tmp 'centro.mkv') -i (Join-Path $Tmp 'outro.mkv') -filter_complex $fc -map '[v]' -map '[a]' '-c:v' libx264 -preset medium -crf 19 -pix_fmt yuv420p '-c:a' aac '-b:a' 192k -ar 48000 -movflags +faststart $Salida
     $mensaje = 'Listo: ' + $Salida
 } catch {
     $mensaje = 'No se pudo montar el vídeo: ' + $_.Exception.Message
