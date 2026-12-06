@@ -690,9 +690,15 @@ function renderDuel() {
                 .join('')}</div>
             <div class="ranker-final-actions">
                 <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar a Google Sheets</button>
+                ${
+                    rankerVideoList().length
+                        ? '<button type="button" class="chip-btn accent-magenta" id="btn-ranker-download" onclick="downloadRankerVideos()">⬇️ Descargar vídeos</button>'
+                        : ''
+                }
                 <button type="button" class="chip-btn accent-cyan" onclick="copyRankerResult()">📋 Copiar como texto</button>
                 ${state.history.length ? '<button type="button" class="chip-btn accent-yellow" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}
             </div>
+            ${videoFallbackHTML()}
             ${
                 state.exported && state.exported.url
                     ? `<p class="ranker-help ranker-exported">✔️ Exportado a tu Drive: <a href="${esc(state.exported.url)}" target="_blank" rel="noopener">${esc(state.exported.name)}</a></p>`
@@ -762,6 +768,181 @@ async function exportRankerToSheets() {
     } finally {
         renderDuel();
     }
+}
+
+// --- Descargar los vídeos del ranking ---
+// 1) Chrome/Edge de escritorio: eliges una carpeta y se guardan ahí, con el
+//    número de su posición en el nombre.
+// 2) Si el navegador no deja elegir carpeta o AnimeThemes no permite
+//    descargarlos desde la app: scripts (Windows / Mac-Linux) y lista de
+//    enlaces para descargarlos tú.
+// Solo se descargan vídeos de AnimeThemes; lo que solo tiene YouTube, no.
+let rankerVideoFallback = null; // resultado (ids) para el que se ofrece el plan B
+
+const safeFileName = name =>
+    String(name || '')
+        .replace(/[<>:"/\\|?*]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^[.\s]+|[.\s]+$/g, '')
+        .slice(0, 150) || 'video';
+
+function rankerFolderName() {
+    return safeFileName(['Ranking de ' + themeWord(true), state.source].filter(Boolean).join(' - '));
+}
+
+// [{ pos, item, url, file }] en el orden del ranking (solo con vídeo).
+function rankerVideoList() {
+    if (!state.result) return [];
+    const width = Math.max(2, String(state.result.length).length);
+    return state.result
+        .map((id, i) => ({ pos: i + 1, item: itemById(id) }))
+        .filter(v => v.item && v.item.video)
+        .map(v => {
+            const m = String(v.item.video).match(/\.(webm|mp4)(?:$|\?)/i);
+            const ext = m ? m[1].toLowerCase() : 'webm';
+            const parts = [String(v.pos).padStart(width, '0'), v.item.anime, v.item.slug, v.item.song].filter(Boolean);
+            return { ...v, url: v.item.video, file: `${safeFileName(parts.join(' - '))}.${ext}` };
+        });
+}
+
+async function downloadRankerVideos() {
+    const list = rankerVideoList();
+    if (!list.length) return;
+    const withoutVideo = state.result.length - list.length;
+    if (typeof window.showDirectoryPicker !== 'function') {
+        return offerVideoFallback('Tu navegador no deja elegir una carpeta (hace falta Chrome o Edge de escritorio).');
+    }
+    let dir;
+    try {
+        dir = await window.showDirectoryPicker({ id: 'otaku-hub-videos', mode: 'readwrite', startIn: 'desktop' });
+    } catch (e) {
+        if (e && e.name === 'AbortError') return; // canceló el selector
+        return offerVideoFallback('No se pudo abrir la carpeta elegida.');
+    }
+    const btn = document.getElementById('btn-ranker-download');
+    if (btn) btn.disabled = true;
+    let done = 0;
+    const failed = [];
+    try {
+        for (let i = 0; i < list.length; i++) {
+            const v = list[i];
+            if (btn) btn.textContent = `Descargando ${i + 1}/${list.length}… ⏳`;
+            let res;
+            try {
+                res = await fetch(v.url);
+            } catch (e) {
+                // El primero ni siquiera se puede pedir: AnimeThemes no deja descargar desde la app.
+                if (done === 0 && failed.length === 0) {
+                    return offerVideoFallback('AnimeThemes no permite descargar los vídeos desde la app.');
+                }
+                failed.push(v);
+                continue;
+            }
+            if (!res.ok || !res.body) {
+                failed.push(v);
+                continue;
+            }
+            try {
+                const handle = await dir.getFileHandle(v.file, { create: true });
+                const writable = await handle.createWritable();
+                await res.body.pipeTo(writable);
+                done++;
+            } catch (e) {
+                failed.push(v);
+            }
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '⬇️ Descargar vídeos';
+        }
+    }
+    const extra = withoutVideo ? ` ${withoutVideo} sin vídeo (solo YouTube) no se descargan.` : '';
+    if (failed.length) {
+        toast(`${done} de ${list.length} vídeos guardados. Fallaron: ${failed.map(v => '#' + v.pos).join(', ')}.${extra}`, {
+            type: 'error',
+            duration: 10000
+        });
+    } else {
+        toast(`${done} vídeos guardados en la carpeta "${dir.name}".${extra}`, { type: 'success', duration: 8000 });
+    }
+}
+
+function offerVideoFallback(reason) {
+    rankerVideoFallback = { key: state.result.join('|'), reason };
+    renderDuel();
+    const box = document.getElementById('ranker-video-fallback');
+    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function videoFallbackHTML() {
+    if (!rankerVideoFallback || !state.result || rankerVideoFallback.key !== state.result.join('|')) return '';
+    const n = rankerVideoList().length;
+    return `
+        <div class="ranker-fallback" id="ranker-video-fallback" role="region" aria-label="Descargar los vídeos con un script">
+            <p><strong>${esc(rankerVideoFallback.reason)}</strong> Descárgalos con uno de estos archivos (${n} vídeos, en una carpeta "${esc(rankerFolderName())}" junto al archivo):</p>
+            <div class="ranker-final-actions">
+                <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('ps1')">🪟 Script para Windows</button>
+                <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('sh')">🍎 Script para Mac / Linux</button>
+                <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('txt')">📄 Lista de enlaces</button>
+            </div>
+            <ul class="ranker-fallback-help">
+                <li><strong>Windows:</strong> guarda el archivo en tu escritorio, clic derecho → <em>Ejecutar con PowerShell</em>.</li>
+                <li><strong>Mac / Linux:</strong> guárdalo en tu escritorio y en Terminal: <code>sh ~/Desktop/descargar-videos.sh</code></li>
+                <li><strong>Lista:</strong> un enlace por línea, para un gestor de descargas.</li>
+            </ul>
+        </div>`;
+}
+
+// Contenido de los archivos del plan B (también lo usan las pruebas).
+function buildVideoScript(kind) {
+    const list = rankerVideoList(),
+        folder = rankerFolderName();
+    if (kind === 'txt') return list.map(v => v.url).join('\n') + '\n';
+    if (kind === 'ps1') {
+        const q = t => `'${String(t).replace(/'/g, "''")}'`;
+        return [
+            '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
+            '$ErrorActionPreference = "Continue"',
+            '$ProgressPreference = "SilentlyContinue"',
+            `$dir = Join-Path $PSScriptRoot ${q(folder)}`,
+            'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
+            ...list.map(
+                (v, i) =>
+                    `Write-Host "${i + 1}/${list.length}"; try { Invoke-WebRequest -Uri ${q(v.url)} -OutFile (Join-Path $dir ${q(v.file)}) } catch { Write-Host "Fallo: ${v.pos}" }`
+            ),
+            'Write-Host "Listo: $dir"',
+            'Read-Host "Pulsa Intro para cerrar"'
+        ].join('\r\n');
+    }
+    const q = t => `'${String(t).replace(/'/g, "'\\''")}'`;
+    return (
+        [
+            '#!/bin/sh',
+            '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
+            'cd "$(dirname "$0")" || exit 1',
+            `mkdir -p ${q(folder)}`,
+            ...list.map(
+                (v, i) =>
+                    `echo '${i + 1}/${list.length}'; curl -L --fail -o ${q(folder + '/' + v.file)} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
+            ),
+            `echo ${q('Listo: ' + folder)}`
+        ].join('\n') + '\n'
+    );
+}
+
+function downloadVideoScript(kind) {
+    const names = { ps1: 'descargar-videos.ps1', sh: 'descargar-videos.sh', txt: 'enlaces-videos.txt' };
+    // PowerShell 5 lee bien tildes y japonés solo si el archivo lleva BOM UTF-8.
+    const content = (kind === 'ps1' ? '\ufeff' : '') + buildVideoScript(kind);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+    a.download = names[kind];
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 function copyRankerResult() {
