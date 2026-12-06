@@ -310,7 +310,12 @@ function makeVideo(file, seconds, fuerte) {
                     ],
                     { cwd: tmp, env: { ...process.env, OTAKU_NO_PAUSE: '1' }, encoding: 'utf8', timeout: 240000 }
                 );
-                results.push(`ℹ️ Diagnóstico PowerShell: [${diag.status}] ${(diag.stdout || '') + (diag.stderr || '')}`.slice(0, 3000));
+                results.push(
+                    `❌ Diagnóstico PowerShell: [${diag.status}] ${((diag.stdout || '') + (diag.stderr || '')).replace(/\s*\n/g, ' ⏎ ')}`.slice(
+                        0,
+                        3000
+                    )
+                );
             }
         } else results.push('ℹ️ PowerShell no está instalado aquí: el .ps1 no se ejecuta en esta máquina');
         // Falta un vídeo: se salta ese puesto y avisa.
