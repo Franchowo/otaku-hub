@@ -5,13 +5,16 @@
 // 1. Escribes animes (o añades los de un año de tu lista) o cargas de golpe
 //    todos los OP/ED de una temporada (Anison Charts: estrenos y series en
 //    emisión con tema nuevo; nunca películas, especiales ni insert songs).
-// 2. Se buscan sus temas en AnimeThemes (vídeo y canción) y eliges
-//    cuáles entran.
-// 3. Les das 1-3 estrellas: son niveles (un ★★★ siempre queda por encima
-//    de un ★★) y evitan duelos innecesarios.
-// 4. Duelos: dentro de cada nivel, cada opening se coloca por inserción
-//    binaria (≈ n·log₂n duelos, orden coherente). Antes se sumaban +50
-//    puntos al ganador en una cola rotatoria, que no daba un orden fiable.
+// 2. Valoras cada tema en una sola pasada (lista o «uno a uno» con teclado):
+//    ✕ fuera, o 1-3 estrellas. Las estrellas son niveles (un ★★★ siempre
+//    queda por encima de un ★★) y evitan duelos innecesarios.
+// 3. Duelos con CORTE (por defecto top 20 en openings y top 15 en endings,
+//    ajustable): los niveles se recorren de arriba abajo y, en cuanto se
+//    llena el top, los de debajo no se comparan. En el nivel donde cae el
+//    corte solo se buscan los mejores: cada tema se mide primero contra el
+//    último puesto y, si pierde, queda fuera con un solo duelo. Dentro del
+//    top se ordena por inserción binaria (≈ n·log₂n duelos). Al terminar se
+//    puede ampliar el corte y seguir con los duelos que falten.
 // El progreso se guarda en el dispositivo y se puede deshacer el último duelo.
 // =====================================================================
 
@@ -19,6 +22,8 @@ const RANKER_KEY = 'ranker_data_v2';
 const ANIMETHEMES_API = 'https://api.animethemes.moe';
 const ANISON_DATA = 'https://anisonpreviews.com/data/season';
 const TIERS = [3, 2, 1];
+const RANKER_VERSION = 3;
+const DEFAULT_CUT = { OP: 20, ED: 15 };
 const SEASONS = [
     { key: 'winter', label: 'Invierno', animethemes: 'Winter' },
     { key: 'spring', label: 'Primavera', animethemes: 'Spring' },
@@ -29,7 +34,32 @@ const SEASONS = [
 let state = loadRankerState();
 
 function emptyRankerState() {
-    return { step: 1, kind: 'OP', items: [], sorted: { 3: [], 2: [], 1: [] }, queue: [], current: null, history: [], result: null };
+    return {
+        v: RANKER_VERSION,
+        step: 1,
+        kind: 'OP',
+        cut: null, // null = el de por defecto (20 OP / 15 ED); 0 = sin corte
+        items: [],
+        sorted: emptyTiers(),
+        dropped: emptyTiers(), // procesados que no entran en el top (peores que todo lo de sorted)
+        queue: [],
+        current: null,
+        history: [],
+        result: null,
+        rateMode: 'list',
+        focusIndex: 0
+    };
+}
+
+function emptyTiers() {
+    return { 3: [], 2: [], 1: [] };
+}
+
+// Corte del top: nº de puestos que se ordenan (0 = todos).
+function rankerCut() {
+    const c = state.cut;
+    if (c === null || c === undefined || c === '') return DEFAULT_CUT[rankerKind()];
+    return Math.max(0, parseInt(c, 10) || 0);
 }
 
 // --- Openings o endings ---
@@ -38,6 +68,7 @@ const themeWord = (plural = false) => (rankerKind() === 'ED' ? 'ending' : 'openi
 
 function setRankerKind(kind) {
     state.kind = kind === 'ED' ? 'ED' : 'OP';
+    state.cut = null; // vuelve al corte por defecto de ese tipo
     save();
     syncRankerKind();
 }
@@ -52,7 +83,7 @@ function syncRankerKind() {
 
 function loadRankerState() {
     const saved = readStoredJSON(RANKER_KEY, null);
-    if (saved && saved.items) return saved;
+    if (saved && saved.items) return migrateRankerState(saved);
     // Migración del formato anterior (lista de nombres con estrellas y "elo").
     const old = readStoredJSON('ranker_data', null);
     if (old && Array.isArray(old.songs) && old.songs.length) {
@@ -72,10 +103,27 @@ function loadRankerState() {
                 .sort((a, b) => b.elo - a.elo)
                 .map(s => String(s.id));
             fresh.step = 4;
-        } else fresh.step = 3;
+        } else fresh.step = 2;
         return fresh;
     }
     return emptyRankerState();
+}
+
+// Formato v2 (pasos 1-4, sin corte) → v3 (pasos 1-3, con corte).
+function migrateRankerState(saved) {
+    if (saved.v >= RANKER_VERSION) return saved;
+    const s = { ...emptyRankerState(), ...saved, v: RANKER_VERSION };
+    s.step = saved.step >= 4 ? 3 : saved.step === 3 ? 2 : saved.step || 1;
+    s.sorted = saved.sorted || emptyTiers();
+    s.dropped = emptyTiers();
+    s.queue = (saved.queue || []).map(id => {
+        const it = (saved.items || []).find(i => i.id === id);
+        return { id, tier: it ? it.stars : 1, floor: 0 };
+    });
+    s.history = [];
+    // Unos duelos ya empezados siguen sin corte, como se empezaron.
+    if (saved.current || (saved.queue && saved.queue.length) || saved.result) s.cut = 0;
+    return s;
 }
 
 function save() {
@@ -119,9 +167,9 @@ function goToStep(n) {
         fillRankerSeasons();
         syncRankerKind();
     }
-    if (n === 2) renderDiscard();
-    if (n === 3) renderRating();
-    if (n === 4) renderDuel();
+    if (n === 2) renderRating();
+    if (n === 3) renderDuel();
+    if (n >= 2) fillMissingCovers();
 }
 
 // --- Paso 1: lista de animes ---
@@ -191,18 +239,90 @@ async function resolveAnilistMedia(names, onProgress = () => {}) {
         batch.forEach((n, k) => {
             vars[`s${k}`] = n;
         });
-        try {
-            const json = await fetchAnilist(`query(${defs}) { ${body} }`, vars);
-            batch.forEach((n, k) => {
-                const m = json?.data?.[`q${k}`]?.media?.[0];
-                if (m) found[n] = { id: m.id, img: m.coverImage?.large };
-            });
-        } catch (e) {
-            /* sin resultados para este bloque */
-        }
+        const json = await fetchAnilistRetrying(`query(${defs}) { ${body} }`, vars);
+        batch.forEach((n, k) => {
+            const m = json?.data?.[`q${k}`]?.media?.[0];
+            if (m) found[n] = { id: m.id, img: m.coverImage?.large };
+        });
         await delay(700);
     }
     return found;
+}
+
+// AniList corta con 429 si se le piden muchas cosas seguidas (una temporada
+// entera): en vez de perder ese bloque, espera y lo vuelve a intentar.
+async function fetchAnilistRetrying(query, vars, waits = [3000, 8000, 20000]) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fetchAnilist(query, vars);
+        } catch (e) {
+            if (attempt >= waits.length) return null;
+            await delay(e && e.message === 'RATE_LIMIT' ? waits[attempt] : 1500);
+        }
+    }
+}
+
+// --- Portadas que faltan ---
+// Los animes de tu lista solo traían la portada si ya estaba guardada en el
+// dispositivo, y las búsquedas cortadas por AniList se quedaban sin ella.
+// Se piden por ID (50 por consulta) y, sin ID, se vuelve a buscar el nombre.
+// Va en segundo plano: las portadas aparecen según llegan.
+let coverFillFor = null; // lista de temas cuyas portadas se están pidiendo
+
+async function fillMissingCovers() {
+    if (coverFillFor === state.items) return;
+    const missing = state.items.filter(i => !i.img && !i.coverTried);
+    if (!missing.length) return;
+    const items = state.items;
+    coverFillFor = items;
+    try {
+        const byName = [...new Set(missing.filter(i => !i.anilistId).map(i => i.anime))];
+        if (byName.length) {
+            const found = await resolveAnilistMedia(byName);
+            missing.forEach(i => {
+                const m = !i.anilistId && found[i.anime];
+                if (m) {
+                    i.anilistId = m.id;
+                    if (m.img) i.img = m.img;
+                }
+            });
+        }
+        const ids = [...new Set(missing.filter(i => !i.img && i.anilistId).map(i => i.anilistId))];
+        for (let k = 0; k < ids.length; k += 50) {
+            const chunk = ids.slice(k, k + 50);
+            const json = await fetchAnilistRetrying(
+                'query($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME) { id coverImage { large } } } }',
+                { ids: chunk }
+            );
+            (json?.data?.Page?.media || []).forEach(m => {
+                const img = m.coverImage?.large;
+                if (!img) return;
+                try {
+                    localStorage.setItem(`cover_id_${m.id}`, img);
+                } catch (e) {
+                    /* almacenamiento lleno */
+                }
+                missing.forEach(i => {
+                    if (i.anilistId === m.id && !i.img) i.img = img;
+                });
+            });
+            if (k + 50 < ids.length) await delay(700);
+        }
+    } finally {
+        if (coverFillFor === items) coverFillFor = null;
+    }
+    if (state.items !== items) return; // se empezó otro ranking mientras tanto
+    missing.forEach(i => {
+        if (!i.img) i.coverTried = true; // no insistir en cada pantalla
+    });
+    save();
+    // Se cambian solo las imágenes (sin redibujar: no se corta ningún vídeo).
+    missing.forEach(i => {
+        if (!i.img) return;
+        document.querySelectorAll(`#rankerView img[data-cover-for="${CSS.escape(i.id)}"]`).forEach(img => {
+            img.src = i.img;
+        });
+    });
 }
 
 async function startApp() {
@@ -545,120 +665,377 @@ function itemMetaHTML(item) {
 }
 
 function coverHTML(item, size = '') {
-    return `<span class="img-container ${size}"><img src="${esc(item.img || FALLBACK_IMG)}" class="img-thumb" alt="" loading="lazy" onerror="this.onerror=null; this.src='${FALLBACK_IMG}';"></span>`;
+    return `<span class="img-container ${size}"><img src="${esc(item.img || FALLBACK_IMG)}" data-cover-for="${esc(item.id)}" class="img-thumb" alt="" loading="lazy" onerror="this.onerror=null; this.src='${FALLBACK_IMG}';"></span>`;
 }
 
-// --- Paso 2: elegir temas ---
-function renderDiscard() {
-    const kept = state.items.filter(i => i.keep).length;
-    document.getElementById('ranker-discard-count').textContent =
-        `${state.source ? state.source + ': ' : ''}${kept} de ${state.items.length} ${themeWord(true)} seleccionados`;
-    document.getElementById('discard-list').innerHTML = state.items
-        .map(
-            s => `
-        <div class="list-item ranker-card ${s.keep ? 'item-keep' : 'item-discard'}">
+// --- Paso 2: valorar (✕ fuera / ★ / ★★ / ★★★) en una sola pasada ---
+const RATE_LABELS = { 0: 'Fuera', 1: '1 estrella', 2: '2 estrellas', 3: '3 estrellas' };
+
+// Valor de un tema: -1 fuera, 0 sin valorar, 1-3 estrellas.
+const rateOf = s => (!s.keep ? -1 : s.stars || 0);
+const isUnrated = s => s.keep && !s.stars;
+
+function rateButtonsHTML(s, withKeys = false) {
+    const v = rateOf(s);
+    const btn = (val, text, key) =>
+        `<button type="button" class="rate-btn ${val === -1 ? 'rate-out' : 'rate-star'}" data-rate="${val}" aria-pressed="${v === val}" aria-label="${RATE_LABELS[Math.max(0, val)]}${withKeys ? ` (tecla ${key})` : ''}" onclick="rateItem(${jsArg(s.id)}, ${val})">${text}${withKeys ? `<span class="rate-key" aria-hidden="true">${key}</span>` : ''}</button>`;
+    return `<div class="ranker-rate" role="group" aria-label="Valoración de ${esc(s.label)}">${btn(-1, '✕', '0')}${btn(1, '★', '1')}${btn(2, '★★', '2')}${btn(3, '★★★', '3')}</div>`;
+}
+
+function rateCardHTML(s) {
+    const v = rateOf(s);
+    return `
+        <div class="list-item ranker-card ${v === -1 ? 'item-discard' : v > 0 ? 'item-keep' : ''}" data-id="${esc(s.id)}">
             ${coverHTML(s)}
             <div class="ranker-info">${itemMetaHTML(s)}</div>
             <div class="ranker-actions">
                 ${openingPlayerHTML(s)}
-                <button type="button" class="btn-icon ${s.keep ? 'btn-keep' : 'btn-discard'}" onclick="markItem(${jsArg(s.id)})" aria-pressed="${s.keep}" aria-label="${s.keep ? 'Quitar' : 'Incluir'} ${esc(s.label)}">${s.keep ? '✔' : '✕'}</button>
+                ${rateButtonsHTML(s)}
             </div>
-        </div>`
-        )
-        .join('');
+        </div>`;
 }
 
-function markItem(id) {
-    const item = itemById(String(id));
-    if (item) item.keep = !item.keep;
-    save();
-    renderDiscard();
+// Cuántos hay en cada nivel y dónde cae el corte.
+function ratingSummary() {
+    const counts = { 3: 0, 2: 0, 1: 0 };
+    let out = 0,
+        unrated = 0;
+    state.items.forEach(s => {
+        const v = rateOf(s);
+        if (v === -1) out++;
+        else if (v === 0) unrated++;
+        else counts[v]++;
+    });
+    const cut = rankerCut();
+    const rated = counts[3] + counts[2] + counts[1];
+    let closesAt = null,
+        seats = 0,
+        acc = 0;
+    if (cut) {
+        for (const t of TIERS) {
+            if (acc + counts[t] >= cut) {
+                closesAt = t;
+                seats = cut - acc;
+                break;
+            }
+            acc += counts[t];
+        }
+    }
+    return { counts, out, unrated, cut, rated, closesAt, seats };
 }
 
-function prepareRating() {
-    if (!state.items.some(s => s.keep)) return toast(`Mantén (✔) al menos un ${themeWord()} para continuar.`, { type: 'error' });
-    goToStep(3);
+function ratingSummaryText() {
+    const r = ratingSummary();
+    const w = themeWord(true);
+    const parts = [`★★★ ${r.counts[3]}`, `★★ ${r.counts[2]}`, `★ ${r.counts[1]}`, `✕ ${r.out}`];
+    if (r.unrated) parts.push(`sin valorar ${r.unrated}`);
+    let cutText;
+    if (!r.cut) cutText = `Sin corte: se ordenan los ${r.rated} ${w} con estrellas.`;
+    else if (r.closesAt === null)
+        cutText = `Top ${r.cut}: de momento hay ${r.rated} con estrellas; faltan ${r.cut - r.rated} para llenarlo.`;
+    else {
+        const lower = TIERS.filter(t => t < r.closesAt && r.counts[t]);
+        const skip = lower.length ? ` Los de ${lower.map(t => '★'.repeat(t)).join(' y ')} no hace falta compararlos.` : '';
+        cutText =
+            r.seats === r.counts[r.closesAt]
+                ? `Top ${r.cut}: se llena justo con ${'★'.repeat(r.closesAt)}.${skip}`
+                : `Top ${r.cut}: se cierra en ${'★'.repeat(r.closesAt)} (${r.seats} plazas para ${r.counts[r.closesAt]}).${skip}`;
+    }
+    const head = [state.source, `${state.items.length} ${w}`].filter(Boolean).join(' · ');
+    return `${head}: ${parts.join(' · ')}. ${cutText}`;
 }
 
-// --- Paso 3: estrellas (niveles) ---
+function updateRatingSummary() {
+    const el = document.getElementById('ranker-discard-count');
+    if (el) el.textContent = ratingSummaryText();
+    const input = document.getElementById('rankerCut');
+    if (input && document.activeElement !== input) input.value = rankerCut();
+    const word = document.getElementById('rankerCutWord');
+    if (word) word.textContent = themeWord(true);
+}
+
 function renderRating() {
-    const kept = state.items.filter(s => s.keep);
-    document.getElementById('rating-list').innerHTML = kept
-        .map(
-            s => `
-        <div class="list-item ranker-card">
-            ${coverHTML(s)}
-            <div class="ranker-info">${itemMetaHTML(s)}</div>
-            <div class="ranker-actions">
-                ${openingPlayerHTML(s)}
-                <div class="ranker-stars" role="radiogroup" aria-label="Estrellas para ${esc(s.label)}">
-                    ${[1, 2, 3].map(i => `<button type="button" class="star ${i <= s.stars ? 'active' : ''}" role="radio" aria-checked="${s.stars === i}" aria-label="${i} estrella${i > 1 ? 's' : ''}" onclick="setStars(${jsArg(s.id)}, ${i})">★</button>`).join('')}
-                </div>
-            </div>
-        </div>`
-        )
-        .join('');
+    updateRatingSummary();
+    const focus = state.rateMode === 'focus';
+    document.querySelectorAll('#rankerView [data-rate-mode]').forEach(b => {
+        b.setAttribute('aria-pressed', String(b.dataset.rateMode === state.rateMode));
+    });
+    const list = document.getElementById('discard-list'),
+        box = document.getElementById('rating-focus');
+    list.hidden = focus;
+    box.hidden = !focus;
+    if (focus) {
+        list.innerHTML = '';
+        renderFocus();
+    } else {
+        box.innerHTML = '';
+        list.innerHTML = state.items.map(rateCardHTML).join('');
+    }
 }
 
-function setStars(id, val) {
-    const item = itemById(String(id));
-    if (item) item.stars = item.stars === val ? 0 : val;
+function setRateMode(mode) {
+    stopAllOpenings();
+    state.rateMode = mode === 'focus' ? 'focus' : 'list';
+    if (state.rateMode === 'focus') {
+        // Empieza por el primero sin valorar.
+        const i = state.items.findIndex(isUnrated);
+        state.focusIndex = i === -1 ? Math.min(state.focusIndex || 0, state.items.length - 1) : i;
+    }
     save();
     renderRating();
 }
 
-// Nº máximo de duelos para ordenar n elementos por inserción binaria.
-function maxDuels(n) {
-    let total = 0;
-    for (let k = 1; k < n; k++) total += Math.ceil(Math.log2(k + 1));
+function setRankerCut(value) {
+    const raw = String(value).trim();
+    state.cut = raw === '' ? null : Math.max(0, parseInt(raw, 10) || 0);
+    save();
+    if (state.step === 3) renderDuel();
+    else updateRatingSummary();
+}
+
+function rateItem(id, val) {
+    const item = itemById(String(id));
+    if (!item) return;
+    if (val === -1) {
+        // ✕ alterna entre «fuera» y «sin valorar».
+        if (item.keep) {
+            item.keep = false;
+            item.stars = 0;
+        } else item.keep = true;
+    } else {
+        item.stars = item.keep && item.stars === val ? 0 : val;
+        item.keep = true;
+    }
+    save();
+    if (state.rateMode === 'focus') {
+        // Al valorar pasa solo al siguiente sin valorar.
+        if (rateOf(item) !== 0) focusNext(true);
+        else renderFocus();
+        updateRatingSummary();
+        return;
+    }
+    // En la lista se actualiza solo esa tarjeta (así no se corta el vídeo).
+    const card = document.querySelector(`#discard-list .ranker-card[data-id="${CSS.escape(item.id)}"]`);
+    if (card) {
+        const v = rateOf(item);
+        card.classList.toggle('item-discard', v === -1);
+        card.classList.toggle('item-keep', v > 0);
+        card.querySelectorAll('.rate-btn').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.rate) === v)));
+    }
+    updateRatingSummary();
+}
+
+// Compatibilidad: ✔/✕ y estrellas sueltas.
+function markItem(id) {
+    const item = itemById(String(id));
+    if (!item) return;
+    item.keep = !item.keep;
+    if (!item.keep) item.stars = 0;
+    save();
+    renderRating();
+}
+
+function setStars(id, val) {
+    rateItem(id, val);
+}
+
+// --- Modo «uno a uno» ---
+function focusNext(onlyUnrated = false) {
+    const n = state.items.length;
+    if (!n) return;
+    let next = -1;
+    if (onlyUnrated) {
+        for (let k = 1; k <= n; k++) {
+            const i = (state.focusIndex + k) % n;
+            if (isUnrated(state.items[i])) {
+                next = i;
+                break;
+            }
+        }
+    }
+    if (next === -1) next = onlyUnrated ? state.focusIndex : Math.min(n - 1, state.focusIndex + 1);
+    state.focusIndex = next;
+    save();
+    renderFocus();
+}
+
+function focusPrev() {
+    state.focusIndex = Math.max(0, (state.focusIndex || 0) - 1);
+    save();
+    renderFocus();
+}
+
+function renderFocus() {
+    stopAllOpenings();
+    const box = document.getElementById('rating-focus');
+    if (!box) return;
+    const n = state.items.length;
+    if (!n) {
+        box.innerHTML = '';
+        return;
+    }
+    const i = Math.max(0, Math.min(state.focusIndex || 0, n - 1));
+    state.focusIndex = i;
+    const s = state.items[i];
+    const left = state.items.filter(isUnrated).length;
+    const player = s.video
+        ? `<video class="opening-video ranker-focus-video" src="${esc(s.video)}" controls autoplay playsinline preload="auto"></video>`
+        : openingPlayerHTML(s);
+    box.innerHTML = `
+        <div class="ranker-focus ranker-card ${rateOf(s) === -1 ? 'is-out' : ''}" data-id="${esc(s.id)}">
+            <p class="ranker-progress-text">${themeWord()[0].toUpperCase() + themeWord().slice(1)} ${i + 1} de ${n} · ${left ? `faltan ${left} por valorar` : '✔ todo valorado'}</p>
+            <div class="ranker-focus-head">
+                ${coverHTML(s, 'ranker-duel-cover')}
+                <div class="ranker-info">${itemMetaHTML(s)}</div>
+            </div>
+            ${player}
+            ${rateButtonsHTML(s, true)}
+            <div class="ranker-focus-nav">
+                <button type="button" class="chip-btn chip-btn--sm" onclick="focusPrev()" ${i === 0 ? 'disabled' : ''}>← Anterior</button>
+                <button type="button" class="chip-btn chip-btn--sm" onclick="focusNext()" ${i === n - 1 ? 'disabled' : ''}>Siguiente →</button>
+            </div>
+            ${left ? '' : `<button type="button" class="btn" onclick="startDuels()">⚔️ Todo valorado: comenzar duelos</button>`}
+        </div>`;
+    const video = box.querySelector('video');
+    if (video) {
+        video.onerror = () => toast(`No se pudo reproducir este ${themeWord()}.`, { type: 'error' });
+        const p = video.play && video.play();
+        if (p && p.catch) p.catch(() => {}); // el navegador puede bloquear el autoplay
+    }
+}
+
+// --- Paso 3: duelos con corte ---
+// Duelos necesarios (como máximo) para elegir posición entre n huecos.
+const log2c = n => (n <= 1 ? 0 : Math.ceil(Math.log2(n)));
+
+// Plazas del top que le quedan a un nivel (los de arriba ya están cerrados).
+function tierCapacity(tier) {
+    const cut = rankerCut();
+    if (!cut) return Infinity;
+    let used = 0;
+    for (const t of TIERS) {
+        if (t === tier) break;
+        used += state.sorted[t].length;
+    }
+    return Math.max(0, cut - used);
+}
+
+// Contra quién se mide el tema actual. Con el nivel lleno, primero contra
+// el último puesto: si pierde, queda fuera con un solo duelo.
+function duelOpponentIndex(c = state.current) {
+    const list = state.sorted[c.tier];
+    if (list.length >= tierCapacity(c.tier) && c.hi === list.length) return c.hi - 1;
+    return Math.floor((c.lo + c.hi) / 2);
+}
+
+function duelOpponent() {
+    return state.current ? state.sorted[state.current.tier][duelOpponentIndex()] : null;
+}
+
+// Cota de los duelos que faltan (para la barra de progreso).
+function remainingDuels() {
+    const cut = rankerCut();
+    let used = 0,
+        total = 0;
+    for (const t of TIERS) {
+        const cap = cut ? Math.max(0, cut - used) : Infinity;
+        let len = Math.min(state.sorted[t].length, cap);
+        const c = state.current && state.current.tier === t ? state.current : null;
+        if (c) {
+            const full = len >= cap;
+            total += full && c.hi === len ? 1 + log2c(c.hi - c.lo) : log2c(c.hi - c.lo + 1);
+            if (!full) len++;
+        }
+        state.queue
+            .filter(e => e.tier === t)
+            .forEach(e => {
+                const f = Math.min(e.floor || 0, len);
+                if (cap === 0 || f >= cap) return;
+                if (len < cap) {
+                    total += len ? log2c(len - f + 1) : 0;
+                    len++;
+                } else total += 1 + log2c(cap - f);
+            });
+        used += len;
+    }
     return total;
 }
 
 function startDuels() {
     const rated = state.items.filter(s => s.keep && s.stars > 0);
     if (rated.length < 2) return toast(`Da estrellas al menos a 2 ${themeWord(true)} para empezar los duelos.`, { type: 'error' });
-    const unrated = state.items.filter(s => s.keep && !s.stars).length;
-    if (unrated) toast(`${unrated} sin estrellas no entran en los duelos.`, { type: 'info' });
-    state.sorted = { 3: [], 2: [], 1: [] };
-    state.queue = TIERS.flatMap(t => rated.filter(s => s.stars === t).map(s => s.id));
+    const unrated = state.items.filter(isUnrated).length;
+    if (unrated) toast(`${unrated} sin valorar no entran en los duelos.`, { type: 'info' });
+    state.sorted = emptyTiers();
+    state.dropped = emptyTiers();
+    state.queue = TIERS.flatMap(t => rated.filter(s => s.stars === t).map(s => ({ id: s.id, tier: t, floor: 0 })));
     state.current = null;
     state.history = [];
     state.result = null;
     state.exported = null;
-    state.totalDuels = TIERS.reduce((sum, t) => sum + maxDuels(rated.filter(s => s.stars === t).length), 0);
     state.duelsDone = 0;
+    state.totalDuels = remainingDuels();
     advanceInsertion();
-    goToStep(4);
+    goToStep(3);
 }
 
 // Prepara el siguiente duelo (o termina).
 function advanceInsertion() {
     while (!state.current && state.queue.length) {
-        const id = state.queue.shift();
-        const tier = itemById(id).stars;
+        const { id, tier, floor = 0 } = state.queue.shift();
+        if (!itemById(id)) continue;
         const list = state.sorted[tier];
-        if (list.length === 0) {
-            list.push(id);
+        const cap = tierCapacity(tier);
+        while (list.length > cap) state.dropped[tier].push(list.pop());
+        const lo = Math.min(floor, list.length);
+        if (lo >= cap) {
+            state.dropped[tier].push(id); // el top ya está lleno con temas mejores: sin duelo
             continue;
-        } // el primero de su nivel no necesita duelo
-        state.current = { id, tier, lo: 0, hi: list.length };
+        }
+        if (lo === list.length) {
+            list.push(id); // el primero de su nivel, o ya se sabe que va detrás de todos
+            continue;
+        }
+        state.current = { id, tier, lo, hi: list.length };
     }
     if (!state.current && !state.queue.length) {
         state.result = TIERS.flatMap(t => state.sorted[t]);
     }
 }
 
-function vote(candidateWins) {
+function snapshotDuels() {
+    state.history.push(
+        JSON.stringify({
+            sorted: state.sorted,
+            dropped: state.dropped,
+            queue: state.queue,
+            current: state.current,
+            duelsDone: state.duelsDone,
+            totalDuels: state.totalDuels,
+            result: state.result
+        })
+    );
+    if (state.history.length > 60) state.history.shift();
+}
+
+// true: gana el tema nuevo (tarjeta 1) · false: gana el otro · 'tie': igual / no sé.
+function vote(outcome) {
     const c = state.current;
     if (!c) return;
-    state.history.push(JSON.stringify({ sorted: state.sorted, queue: state.queue, current: state.current, duelsDone: state.duelsDone }));
-    if (state.history.length > 60) state.history.shift();
-    const mid = Math.floor((c.lo + c.hi) / 2);
-    if (candidateWins) c.hi = mid;
+    snapshotDuels();
+    const mid = duelOpponentIndex(c);
+    if (outcome === 'tie') c.lo = c.hi = mid + 1;
+    else if (outcome) c.hi = mid;
     else c.lo = mid + 1;
     state.duelsDone++;
     if (c.lo >= c.hi) {
-        state.sorted[c.tier].splice(c.lo, 0, c.id);
+        const list = state.sorted[c.tier],
+            cap = tierCapacity(c.tier);
+        if (c.lo >= cap) state.dropped[c.tier].push(c.id);
+        else {
+            list.splice(c.lo, 0, c.id);
+            while (list.length > cap) state.dropped[c.tier].push(list.pop());
+        }
         state.current = null;
         advanceInsertion();
     }
@@ -669,9 +1046,55 @@ function vote(candidateWins) {
 function undoDuel() {
     const last = state.history.pop();
     if (!last) return;
-    Object.assign(state, JSON.parse(last), { result: null, exported: null });
+    Object.assign(state, { dropped: emptyTiers(), result: null }, JSON.parse(last), { exported: null });
     save();
     renderDuel();
+}
+
+const droppedCount = () => TIERS.reduce((n, t) => n + ((state.dropped && state.dropped[t]) || []).length, 0);
+
+// Puestos que entran en el top (para exportar, descargar y copiar).
+function topIds() {
+    if (!state.result) return [];
+    const cut = rankerCut();
+    return cut ? state.result.slice(0, cut) : state.result.slice();
+}
+
+// Con un corte mayor que lo ya ordenado, vuelven a entrar los que se
+// quedaron fuera (se sabe que van detrás de todo lo ordenado).
+function canExpandRanking() {
+    const cut = rankerCut();
+    return !!(state.result && droppedCount() && (!cut || cut > state.result.length));
+}
+
+function expandRanking() {
+    if (!canExpandRanking()) return;
+    snapshotDuels();
+    state.queue = TIERS.flatMap(t => state.dropped[t].map(id => ({ id, tier: t, floor: state.sorted[t].length })));
+    state.dropped = emptyTiers();
+    state.result = null;
+    state.exported = null;
+    advanceInsertion();
+    state.totalDuels = state.duelsDone + remainingDuels();
+    save();
+    renderDuel();
+}
+
+function rankerCutControlHTML() {
+    const cut = rankerCut();
+    const total = state.result.length;
+    const more = canExpandRanking();
+    const pending = droppedCount();
+    return `
+        <div class="ranker-cut ranker-cut--final">
+            <label>Top <input type="number" id="rankerFinalCut" min="0" max="999" value="${cut}" onchange="setRankerCut(this.value)" aria-describedby="rankerFinalCutHelp"></label>
+            <span class="ranker-help ranker-help--small" id="rankerFinalCutHelp">${
+                more
+                    ? `Hay ${total} ordenados y ${pending} fuera del top.`
+                    : `Se exportan, descargan y copian los ${topIds().length} primeros${total > topIds().length ? ` de ${total}` : ''}. 0 = todos.`
+            }</span>
+            ${more ? `<button type="button" class="chip-btn accent-yellow" id="btn-ranker-expand" onclick="expandRanking()">⚔️ Seguir con duelos hasta el top ${cut || total + pending}</button>` : ''}
+        </div>`;
 }
 
 function renderDuel() {
@@ -680,14 +1103,16 @@ function renderDuel() {
         fill = document.getElementById('progress-fill');
     if (state.result) {
         fill.style.width = '100%';
+        const shown = topIds().length;
         box.innerHTML = `
-            <h3>🏆 Tu ranking de ${themeWord(true)}${state.source ? ` · ${esc(state.source)}` : ''}</h3>
+            <h3>🏆 Tu top ${shown} de ${themeWord(true)}${state.source ? ` · ${esc(state.source)}` : ''}</h3>
+            ${rankerCutControlHTML()}
             <div class="ranker-final">${state.result
                 .map((id, i) => {
                     const s = itemById(id);
                     return s
                         ? `
-                <div class="list-item ranker-card">
+                <div class="list-item ranker-card ${i >= shown ? 'ranker-out-of-cut' : ''}">
                     <strong class="ranker-pos">#${i + 1}</strong>${coverHTML(s)}
                     <div class="ranker-info">${itemMetaHTML(s)}</div>
                     <div class="ranker-actions">${openingPlayerHTML(s)}</div>
@@ -696,7 +1121,7 @@ function renderDuel() {
                 })
                 .join('')}</div>
             <div class="ranker-final-actions">
-                <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar a Google Sheets</button>
+                <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar top ${shown} a Google Sheets</button>
                 ${
                     rankerVideoList().length
                         ? '<button type="button" class="chip-btn accent-magenta" id="btn-ranker-download" onclick="downloadRankerVideos()">⬇️ Descargar vídeos</button>'
@@ -719,10 +1144,16 @@ function renderDuel() {
         return;
     }
     const list = state.sorted[c.tier];
+    const oppIndex = duelOpponentIndex(c);
     const a = itemById(c.id),
-        b = itemById(list[Math.floor((c.lo + c.hi) / 2)]);
-    const pct = state.totalDuels ? Math.min(99, Math.round((state.duelsDone / state.totalDuels) * 100)) : 0;
+        b = itemById(list[oppIndex]);
+    const left = remainingDuels();
+    const pct = Math.min(99, Math.round((state.duelsDone / Math.max(1, state.duelsDone + left)) * 100));
     fill.style.width = pct + '%';
+    const cut = rankerCut();
+    const above = TIERS.filter(t => t > c.tier).reduce((n, t) => n + state.sorted[t].length, 0);
+    const forLast = cut && list.length >= tierCapacity(c.tier) && c.hi === list.length;
+    const context = forLast ? ` · por el puesto ${above + oppIndex + 1} del top ${cut}` : cut ? ` · top ${cut}` : '';
     const card = (s, wins, key) => `
         <div class="ranker-card ranker-duel-card">
             <button type="button" class="ranker-pick" onclick="vote(${wins})" aria-label="Elegir ${esc(s.label)} (tecla ${key})">
@@ -734,20 +1165,45 @@ function renderDuel() {
         </div>`;
     box.innerHTML = `
         <h3 class="ranker-question">¿Qué ${themeWord()} es mejor?</h3>
-        <p class="ranker-progress-text">Duelo ${state.duelsDone + 1} · como máximo quedan ${Math.max(1, state.totalDuels - state.duelsDone)} · nivel ${'★'.repeat(c.tier)}</p>
+        <p class="ranker-progress-text">Duelo ${state.duelsDone + 1} · como máximo quedan ${Math.max(1, left)} · nivel ${'★'.repeat(c.tier)}${context}</p>
         <div class="ranker-duel">${card(a, true, '1')}<div class="ranker-vs">VS</div>${card(b, false, '2')}</div>
-        ${state.history.length ? '<button type="button" class="chip-btn accent-yellow ranker-undo" onclick="undoDuel()">↶ Deshacer último duelo</button>' : ''}`;
+        <div class="ranker-duel-actions">
+            <button type="button" class="chip-btn ranker-tie" onclick="vote('tie')" aria-label="Igual o no sé (tecla 3)">🤷 Igual / no sé <span class="ranker-key-inline" aria-hidden="true">3</span></button>
+            ${state.history.length ? '<button type="button" class="chip-btn accent-yellow" onclick="undoDuel()" aria-label="Deshacer último duelo (tecla Z)">↶ Deshacer <span class="ranker-key-inline" aria-hidden="true">Z</span></button>' : ''}
+        </div>
+        <div class="ranker-preload" hidden>${preloadNextDuelHTML(c)}</div>`;
+}
+
+// Los dos rivales posibles del siguiente duelo: se pide solo el principio
+// del vídeo para que arranque antes, sin gastar datos de más.
+function preloadNextDuelHTML(c) {
+    const list = state.sorted[c.tier];
+    const mid = duelOpponentIndex(c);
+    const next = [];
+    [
+        { lo: c.lo, hi: mid },
+        { lo: mid + 1, hi: c.hi }
+    ].forEach(r => {
+        if (r.lo < r.hi) next.push(list[duelOpponentIndex({ ...c, ...r })]);
+    });
+    return next
+        .map(id => itemById(id))
+        .filter(s => s && s.video)
+        .map(s => `<video preload="metadata" muted src="${esc(s.video)}"></video>`)
+        .join('');
 }
 
 // Exporta el ranking terminado a una hoja de cálculo nueva en tu Drive
 // (Apps Script v6): A "#", B "Anime", C "Song" ("Canción" by Artista).
 async function exportRankerToSheets() {
-    if (!state.result || !state.result.length) return;
-    const rows = state.result
+    const ids = topIds();
+    if (!ids.length) return;
+    const rows = ids
         .map(id => itemById(id))
         .filter(Boolean)
         .map(s => ({ anime: s.anime, song: s.song || '', artists: s.artists || '' }));
-    const title = ['OTAKU HUB', `Ranking de ${themeWord(true)}`, state.source, new Date().toISOString().slice(0, 10)]
+    // «Top N» en el nombre: Plantillas lo usa para saber cuántos puestos entran.
+    const title = ['OTAKU HUB', `Ranking de ${themeWord(true)}`, `Top ${rows.length}`, state.source, new Date().toISOString().slice(0, 10)]
         .filter(Boolean)
         .join(' · ');
     const btn = document.getElementById('btn-ranker-export');
@@ -800,9 +1256,10 @@ function rankerFolderName() {
 
 // [{ pos, item, url, file }] en el orden del ranking (solo con vídeo).
 function rankerVideoList() {
-    if (!state.result) return [];
-    const width = Math.max(2, String(state.result.length).length);
-    return state.result
+    const ids = topIds();
+    if (!ids.length) return [];
+    const width = Math.max(2, String(ids.length).length);
+    return ids
         .map((id, i) => ({ pos: i + 1, item: itemById(id) }))
         .filter(v => v.item && v.item.video)
         .map(v => {
@@ -817,7 +1274,7 @@ function rankerVideoList() {
 async function downloadRankerVideos() {
     const list = rankerVideoList();
     if (!list.length) return;
-    const withoutVideo = state.result.length - list.length;
+    const withoutVideo = topIds().length - list.length;
     if (typeof window.showDirectoryPicker !== 'function') {
         return offerVideoFallback('Tu navegador no deja elegir una carpeta (hace falta Chrome o Edge de escritorio).');
     }
@@ -878,14 +1335,14 @@ async function downloadRankerVideos() {
 }
 
 function offerVideoFallback(reason) {
-    rankerVideoFallback = { key: state.result.join('|'), reason };
+    rankerVideoFallback = { key: topIds().join('|'), reason };
     renderDuel();
     const box = document.getElementById('ranker-video-fallback');
     if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function videoFallbackHTML() {
-    if (!rankerVideoFallback || !state.result || rankerVideoFallback.key !== state.result.join('|')) return '';
+    if (!rankerVideoFallback || !state.result || rankerVideoFallback.key !== topIds().join('|')) return '';
     const n = rankerVideoList().length;
     return `
         <div class="ranker-fallback" id="ranker-video-fallback" role="region" aria-label="Descargar los vídeos con un script">
@@ -954,7 +1411,7 @@ function downloadVideoScript(kind) {
 }
 
 function copyRankerResult() {
-    const text = state.result
+    const text = topIds()
         .map((id, i) => {
             const s = itemById(id);
             return `${i + 1}. ${s.label}${s.song ? ` — ${s.song}${s.artists ? ' (' + s.artists + ')' : ''}` : ''}`;
@@ -966,12 +1423,29 @@ function copyRankerResult() {
     );
 }
 
-// Teclas 1 / 2 para votar en los duelos.
+// Teclado: duelos (1 / 2 / 3 = igual, Z = deshacer) y «uno a uno»
+// (0 = fuera, 1-3 estrellas, ← / → para moverse).
 document.addEventListener('keydown', e => {
-    if (!document.getElementById('rankerView').classList.contains('active') || !state.current) return;
+    if (!document.getElementById('rankerView').classList.contains('active')) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) return;
-    if (e.key === '1') vote(true);
-    else if (e.key === '2') vote(false);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (state.step === 3) {
+        if (state.current && e.key === '1') vote(true);
+        else if (state.current && e.key === '2') vote(false);
+        else if (state.current && e.key === '3') vote('tie');
+        else if ((e.key === 'z' || e.key === 'Z') && state.history.length) undoDuel();
+        return;
+    }
+    if (state.step === 2 && state.rateMode === 'focus') {
+        const s = state.items[state.focusIndex];
+        if (!s) return;
+        if (e.key === '0' || e.key === 'x' || e.key === 'X') rateItem(s.id, -1);
+        else if (['1', '2', '3'].includes(e.key)) rateItem(s.id, Number(e.key));
+        else if (e.key === 'ArrowRight') focusNext();
+        else if (e.key === 'ArrowLeft') focusPrev();
+        else return;
+        e.preventDefault();
+    }
 });
 
 // Al abrir la app: volver al paso en el que se quedó.

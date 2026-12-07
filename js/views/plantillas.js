@@ -145,6 +145,39 @@ async function loadPlantillasCsv(file) {
     await enrichPlantillasFromAnilist();
 }
 
+// --- Corte: cuántos puestos entran (plantillas y vídeo) ---
+// Por orden: lo que elijas aquí, el «Top N» del nombre del CSV (lo pone el
+// ranker al exportar), top 20 en openings / top 15 en endings, o todos.
+function plantillasMaxPos() {
+    return plantillas.rows.reduce((m, r) => Math.max(m, Number(r.pos) || 0), 0);
+}
+
+function plantillasDefaultTop() {
+    const name = plantillas.file || '';
+    const m = name.match(/\btop\s*(\d{1,4})\b/i);
+    if (m) return parseInt(m[1], 10);
+    return /ending/i.test(name) ? 15 : /opening/i.test(name) ? 20 : plantillasMaxPos();
+}
+
+function plantillasTopCount() {
+    const max = plantillasMaxPos();
+    if (!max) return 0;
+    const n = parseInt(plantillas.top, 10) || plantillasDefaultTop();
+    return Math.max(1, Math.min(n, max));
+}
+
+// Filas que entran en el top, con su índice en plantillas.rows.
+function plantillasTopRows() {
+    const top = plantillasTopCount();
+    return plantillas.rows.map((r, i) => ({ r, i })).filter(({ r }) => Number(r.pos) >= 1 && Number(r.pos) <= top);
+}
+
+function setPlantillasTop(value) {
+    plantillas.top = String(value).trim() === '' ? '' : Number(value);
+    savePlantillas();
+    renderPlantillas();
+}
+
 // --- AniList: estudio, episodios, temporada y portada ---
 async function enrichPlantillasFromAnilist() {
     const rows = plantillas.rows;
@@ -354,8 +387,17 @@ function renderPlantillas() {
     select.value = plantillas.template;
     yearInput.value = plantillas.year;
     yearInput.disabled = !PLANTILLA_TEMPLATES[plantillas.template].season;
+    const topInput = document.getElementById('plantillasTop');
+    if (topInput) {
+        topInput.max = plantillasMaxPos() || '';
+        topInput.value = plantillas.rows.length ? plantillasTopCount() : '';
+        topInput.disabled = !plantillas.rows.length;
+    }
     document.getElementById('btn-plantillas-download').disabled = !plantillas.rows.length;
-    document.getElementById('plantillasFile').textContent = plantillas.file ? `📄 ${plantillas.file}` : '';
+    const topRows = plantillasTopRows();
+    document.getElementById('plantillasFile').textContent = plantillas.file
+        ? `📄 ${plantillas.file}${topRows.length < plantillas.rows.length ? ` · top ${topRows.length} de ${plantillas.rows.length} puestos` : ''}`
+        : '';
     if (!plantillas.rows.length) {
         list.innerHTML = emptyStateHTML({
             art: 'trophy',
@@ -365,9 +407,9 @@ function renderPlantillas() {
         return;
     }
     const general = !PLANTILLA_TEMPLATES[plantillas.template].season;
-    list.innerHTML = plantillas.rows
+    list.innerHTML = topRows
         .map(
-            (r, i) => `
+            ({ r, i }) => `
         <div class="plantilla-item" data-index="${i}">
             <canvas class="plantilla-preview" width="480" height="270" aria-label="Vista previa del puesto ${r.pos}"></canvas>
             <div class="plantilla-fields">
@@ -427,7 +469,8 @@ async function downloadPlantilla(i) {
 
 // Todas: a una carpeta (Chrome/Edge) o, si no se puede, en un ZIP.
 async function downloadAllPlantillas() {
-    if (!plantillas.rows.length) return;
+    const rows = plantillasTopRows().map(({ r }) => r);
+    if (!rows.length) return;
     const btn = document.getElementById('btn-plantillas-download');
     let dir = null;
     if (typeof window.showDirectoryPicker === 'function') {
@@ -441,9 +484,9 @@ async function downloadAllPlantillas() {
     btn.disabled = true;
     const files = [];
     try {
-        for (let i = 0; i < plantillas.rows.length; i++) {
-            btn.textContent = `Creando ${i + 1}/${plantillas.rows.length}… ⏳`;
-            const row = plantillas.rows[i];
+        for (let i = 0; i < rows.length; i++) {
+            btn.textContent = `Creando ${i + 1}/${rows.length}… ⏳`;
+            const row = rows[i];
             const blob = await plantillaBlob(row);
             if (dir) {
                 const handle = await dir.getFileHandle(plantillaFileName(row), { create: true });
@@ -454,7 +497,7 @@ async function downloadAllPlantillas() {
                 files.push({ name: plantillaFileName(row), data: new Uint8Array(await blob.arrayBuffer()) });
             }
         }
-        if (dir) toast(`${plantillas.rows.length} plantillas guardadas en "${dir.name}".`, { type: 'success' });
+        if (dir) toast(`${rows.length} plantillas guardadas en "${dir.name}".`, { type: 'success' });
         else {
             // Nombre en ASCII: algunos navegadores ignoran nombres con «·» o acentos.
             const zipName = plantillasBaseName() + ' - plantillas.zip';

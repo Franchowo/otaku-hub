@@ -200,7 +200,7 @@ const theme = (type, sequence, title, link) => ({
     );
     check(
         'Indica la temporada y el total',
-        (await page.textContent('#ranker-discard-count')).includes('Otoño 2026: 4 de 4 openings'),
+        (await page.textContent('#ranker-discard-count')).includes('Otoño 2026 · 4 openings: '),
         await page.textContent('#ranker-discard-count')
     );
     await page.screenshot({ path: `${SHOTS}/4a-ranker-temporada.png` });
@@ -283,10 +283,10 @@ const theme = (type, sequence, title, link) => ({
         let guard = 0;
         while (state.current && guard++ < 20) {
             const cur = state.current;
-            const other = state.sorted[cur.tier][Math.floor((cur.lo + cur.hi) / 2)];
+            const other = duelOpponent();
             vote(order.indexOf(cur.id) < order.indexOf(other));
         }
-        goToStep(4);
+        goToStep(3);
     });
     await page.waitForSelector('#btn-ranker-export');
     check('Al terminar aparece "Exportar a Google Sheets"', await page.isVisible('#btn-ranker-export'));
@@ -320,8 +320,8 @@ const theme = (type, sequence, title, link) => ({
         JSON.stringify(sent.rows)
     );
     check(
-        'El archivo se llama con el tipo, la temporada y la fecha',
-        /^OTAKU HUB · Ranking de openings · Otoño 2026 · \d{4}-\d{2}-\d{2}$/.test(sent.title || ''),
+        'El archivo se llama con el tipo, el top, la temporada y la fecha',
+        /^OTAKU HUB · Ranking de openings · Top 3 · Otoño 2026 · \d{4}-\d{2}-\d{2}$/.test(sent.title || ''),
         sent.title
     );
     check(

@@ -17,15 +17,15 @@
 const MONTAJE_ASSETS = { intro: 'assets/video/intro.mp4', outro: 'assets/video/outro.mp4' };
 const MONTAJE_DEFAULT_SECONDS = 10;
 
-// Top 20 para openings y top 15 para endings; si no se sabe, todos.
+// Por defecto, los mismos puestos que el corte de Plantillas (top 20 en
+// openings y top 15 en endings si no se ha elegido otro); nunca más.
 function montajeDefaultCount() {
-    const name = plantillas.file || '';
-    const n = /ending/i.test(name) ? 15 : /opening/i.test(name) ? 20 : plantillas.rows.length;
-    return Math.min(n, plantillas.rows.length);
+    return plantillasTopCount();
 }
 
 function montajeConfig() {
-    const count = Math.max(1, Math.min(parseInt(plantillas.videoCount, 10) || montajeDefaultCount(), plantillas.rows.length));
+    const top = plantillasTopCount();
+    const count = Math.max(1, Math.min(parseInt(plantillas.videoCount, 10) || top, top));
     const seconds = Math.max(3, Math.min(60, parseFloat(plantillas.seconds) || MONTAJE_DEFAULT_SECONDS));
     const rows = plantillas.rows.filter(r => Number(r.pos) >= 1 && Number(r.pos) <= count).sort((a, b) => a.pos - b.pos);
     const starts = {};
@@ -290,7 +290,7 @@ function renderMontaje() {
     const cfg = montajeConfig();
     const count = document.getElementById('montajeCount'),
         seconds = document.getElementById('montajeSeconds');
-    count.max = plantillas.rows.length;
+    count.max = plantillasTopCount();
     count.value = cfg.count;
     seconds.value = cfg.seconds;
     const total = Math.round(15 + cfg.rows.length * cfg.seconds + 15);

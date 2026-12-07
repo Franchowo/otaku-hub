@@ -97,9 +97,9 @@ const FINISHED = () => {
         }
     ];
     state.result = ['a', 'b', 'c', 'd'];
-    state.step = 4;
+    state.step = 3;
     save();
-    goToStep(4);
+    goToStep(3);
 };
 
 async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
