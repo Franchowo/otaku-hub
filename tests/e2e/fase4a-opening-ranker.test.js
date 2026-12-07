@@ -36,6 +36,9 @@ const coverRequests = [];
     const page = await context.newPage();
     page.on('pageerror', e => results.push(`⚠️ pageerror: ${e.message}`));
     await context.route(/cdnjs|fonts\./, r => r.fulfill({ status: 200, body: '' }));
+    // Portadas de prueba: una imagen válida (si no, salta el onerror y se pone la de respaldo).
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await context.route(/img\.example/, r => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await context.route(/script\.google\.com/, r => {
         const u = new URL(r.request().url());
         const cb = u.searchParams.get('callback');
