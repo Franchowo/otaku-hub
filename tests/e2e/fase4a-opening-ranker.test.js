@@ -367,6 +367,66 @@ const coverRequests = [];
         JSON.stringify(covers)
     );
 
+    // Nombres de Anison Charts que la búsqueda de AniList no encuentra.
+    const matching = await page.evaluate(() => {
+        const media = [
+            { id: 1, title: { romaji: 'Watari-kun no ××× ga Houkai Sunzen', english: null, native: null }, synonyms: [] },
+            { id: 2, title: { romaji: 'Kanagawa ni Sunderu Elf', english: 'The Elf Who Lives in Kanagawa' }, synonyms: [] },
+            { id: 3, title: { romaji: 'Ansatsu Kyoushitsu 2nd Season', english: 'Assassination Classroom Season 2' }, synonyms: [] },
+            { id: 4, title: { romaji: 'Spy x Family Season 3', english: 'SPY×FAMILY Season 3' }, synonyms: ['SxF 3'] },
+            { id: 5, title: { romaji: 'Kingdom 6th Season' }, synonyms: [] },
+            { id: 6, title: { romaji: 'Kingdom 5th Season' }, synonyms: [] },
+            { id: 7, title: { romaji: 'Kaiju No. 8 Season 2' }, synonyms: [] }
+        ];
+        const r = matchSeasonMedia(
+            [
+                'Watari-kun no xx ga Houkai Sunzen',
+                '#Kanagawa ni Sunderu Elf',
+                'Ansatsu Kyoushitsu 2nd Season (Rebroadcast)',
+                'SPY×FAMILY Season 3',
+                'Kingdom 6th Season',
+                'Kingdom 7th Season'
+            ],
+            media
+        );
+        return {
+            ids: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.id])),
+            short: titleVariant('Pokemon: Rising Again'),
+            long: titleVariant('Mushoku no Eiyuu: Betsu ni Skill Nanka Iranakattan da ga'),
+            prev: previousSeason('winter', 2026),
+            fromSource: (() => {
+                state = emptyRankerState();
+                state.source = 'Otoño 2025';
+                return rankerSeasonInfo();
+            })()
+        };
+    });
+    check(
+        'Cruza con el listado de la temporada: «xx»/«×××», «#», «(Rebroadcast)», título inglés',
+        JSON.stringify(matching.ids) ===
+            JSON.stringify({
+                'Watari-kun no xx ga Houkai Sunzen': 1,
+                '#Kanagawa ni Sunderu Elf': 2,
+                'Ansatsu Kyoushitsu 2nd Season (Rebroadcast)': 3,
+                'SPY×FAMILY Season 3': 4,
+                'Kingdom 6th Season': 5
+            }),
+        JSON.stringify(matching.ids)
+    );
+    check(
+        'No empareja otra temporada aunque se parezca (Kingdom 7th, Kaiju No. 8 Season 3)',
+        !('Kingdom 7th Season' in matching.ids) && !('Kaiju No. 8 Season 3' in matching.ids)
+    );
+    check(
+        'Variante de búsqueda: quita el subtítulo solo si queda un título largo',
+        matching.short === null && matching.long === 'Mushoku no Eiyuu'
+    );
+    check(
+        'Temporada anterior y temporada de un ranking guardado («Otoño 2025»)',
+        JSON.stringify(matching.prev) === '{"season":"fall","year":2025}' &&
+            JSON.stringify(matching.fromSource) === '{"season":"fall","year":2025}'
+    );
+
     // Migración del formato antiguo
     const migrated = await page.evaluate(() => {
         localStorage.removeItem('ranker_data_v2');
