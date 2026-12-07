@@ -124,6 +124,27 @@ function makeVideo(file, seconds, fuerte) {
         JSON.stringify(defaults) === '[20,15,25]',
         JSON.stringify(defaults)
     );
+    const tops = await page.evaluate(() => {
+        const keep = JSON.parse(JSON.stringify(plantillas));
+        const rows = Array.from({ length: 25 }, (_, i) => ({ pos: i + 1, anime: `A${i}`, song: '' }));
+        plantillas = { ...keep, file: 'OTAKU HUB · Ranking de openings · Top 12 · Otoño 2026.csv', rows };
+        const fromName = [plantillasTopCount(), montajeConfig().count];
+        plantillas.top = 8;
+        plantillas.videoCount = 20; // nunca más que el corte
+        const manual = [plantillasTopRows().length, montajeConfig().count, montajeConfig().rows.length];
+        plantillas = keep;
+        return { fromName, manual };
+    });
+    check('«Top 12» en el nombre del CSV: 12 plantillas y 12 en el vídeo', JSON.stringify(tops.fromName) === '[12,12]');
+    check('Corte a mano (8): 8 plantillas y el vídeo no pasa de 8', JSON.stringify(tops.manual) === '[8,8,8]', JSON.stringify(tops.manual));
+    await page.fill('#plantillasTop', '2');
+    await page.dispatchEvent('#plantillasTop', 'change');
+    check(
+        'El campo «Puestos (top)» deja solo esas plantillas y ajusta el vídeo',
+        (await page.$$('#plantillasList .plantilla-item')).length === 2 && (await page.inputValue('#montajeCount')) === '2'
+    );
+    await page.fill('#plantillasTop', '3');
+    await page.dispatchEvent('#plantillasTop', 'change');
     check('Con 3 puestos en el CSV, el vídeo tiene 3', (await page.inputValue('#montajeCount')) === '3');
     check('10 segundos por puesto por defecto', (await page.inputValue('#montajeSeconds')) === '10');
 

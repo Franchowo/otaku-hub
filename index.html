@@ -780,22 +780,45 @@
                 </div>
 
                 <div id="step-2" class="screen">
-                    <p class="ranker-help">Elige qué temas entran (✔) y cuáles no (✕). Puedes escucharlos antes de decidir.</p>
-                    <p class="ranker-help" id="ranker-discard-count"></p>
-                    <div id="discard-list" class="ranker-list"></div>
-                    <button type="button" class="btn" id="btn-to-rating" onclick="prepareRating()">Siguiente: dar estrellas ➡️</button>
-                </div>
-
-                <div id="step-3" class="screen">
-                    <p class="ranker-help">
-                        Da 1-3 estrellas: un tema con más estrellas siempre quedará por encima. Los duelos solo comparan temas con las
-                        mismas estrellas.
+                    <div class="ranker-cut">
+                        <label
+                            >Top
+                            <input type="number" id="rankerCut" min="0" max="999" inputmode="numeric" onchange="setRankerCut(this.value)" />
+                            <span id="rankerCutWord">openings</span></label
+                        >
+                        <span class="ranker-help ranker-help--small">Solo se ordenan esos puestos (0 = todos).</span>
+                    </div>
+                    <p class="ranker-help" id="ranker-discard-count" role="status" aria-live="polite"></p>
+                    <div class="ranker-mode" role="group" aria-label="Cómo valorar">
+                        <button
+                            type="button"
+                            class="chip-btn chip-btn--sm"
+                            data-rate-mode="list"
+                            aria-pressed="true"
+                            onclick="setRateMode('list')"
+                        >
+                            ☰ Lista
+                        </button>
+                        <button
+                            type="button"
+                            class="chip-btn chip-btn--sm"
+                            data-rate-mode="focus"
+                            aria-pressed="false"
+                            onclick="setRateMode('focus')"
+                        >
+                            ▶ Uno a uno (teclas 0-3)
+                        </button>
+                    </div>
+                    <p class="ranker-help ranker-help--small">
+                        ✕ fuera · ★★★ seguro que entra · ★★ puede entrar · ★ relleno. Un tema con más estrellas siempre queda por encima; lo
+                        que no valores no entra en los duelos.
                     </p>
-                    <div id="rating-list" class="ranker-list"></div>
+                    <div id="rating-focus" hidden></div>
+                    <div id="discard-list" class="ranker-list"></div>
                     <button type="button" class="btn" onclick="startDuels()">⚔️ Comenzar duelos</button>
                 </div>
 
-                <div id="step-4" class="screen">
+                <div id="step-3" class="screen">
                     <div class="progress-bar"><div id="progress-fill"></div></div>
                     <div id="duel-box" aria-live="polite"></div>
                 </div>
@@ -816,6 +839,10 @@
                         >Plantilla
                         <select id="plantillasTemplate" onchange="setPlantillaTemplate(this.value)"></select
                     ></label>
+                    <label
+                        >Puestos (top)
+                        <input type="number" id="plantillasTop" min="1" inputmode="numeric" onchange="setPlantillasTop(this.value)"
+                    /></label>
                     <label
                         >Año <input type="number" id="plantillasYear" min="1960" max="2100" onchange="setPlantillaYear(this.value)"
                     /></label>
