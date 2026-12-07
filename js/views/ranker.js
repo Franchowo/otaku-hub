@@ -219,34 +219,164 @@ function fillRankerSeasons() {
     );
 }
 
-// ID de AniList y portada de cada nombre: de tu lista si está vinculada; si
-// no, búsqueda en AniList (10 por consulta). Devuelve { nombre: { id, img } }.
-async function resolveAnilistMedia(names, onProgress = () => {}) {
+// ID de AniList y portada de cada nombre. Por orden:
+// 1) tu lista, si el anime está vinculado;
+// 2) con { season, year }: el listado de esa temporada en AniList, cruzando
+//    títulos romaji, inglés, japonés y sinónimos (los nombres de Anison
+//    Charts no siempre los encuentra la búsqueda de AniList);
+// 3) búsqueda por nombre (10 por consulta) y, si no sale, con variantes:
+//    sin «(Rebroadcast)» y similares, sin «#» delante y sin el subtítulo.
+// Devuelve { nombre: { id, img } }.
+async function resolveAnilistMedia(names, onProgress = () => {}, { season = null, year = null } = {}) {
     const found = {};
     names.forEach(n => {
         const own = _masterData.find(a => String(a.anime).toLowerCase() === n.toLowerCase() && a.anilistId);
         if (own) found[n] = { id: own.anilistId, img: localStorage.getItem(`cover_id_${own.anilistId}`) };
     });
-    const pending = names.filter(n => !found[n]);
-    for (let i = 0; i < pending.length; i += 10) {
-        onProgress(Math.min(i + 10, pending.length), pending.length);
-        const batch = pending.slice(i, i + 10);
-        const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
-        const body = batch
-            .map((_, k) => `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { id coverImage { large } } }`)
-            .join(' ');
-        const vars = {};
-        batch.forEach((n, k) => {
-            vars[`s${k}`] = n;
-        });
-        const json = await fetchAnilistRetrying(`query(${defs}) { ${body} }`, vars);
-        batch.forEach((n, k) => {
-            const m = json?.data?.[`q${k}`]?.media?.[0];
-            if (m) found[n] = { id: m.id, img: m.coverImage?.large };
-        });
-        await delay(700);
+    if (season && year) {
+        let pending = names.filter(n => !found[n]);
+        if (pending.length) Object.assign(found, matchSeasonMedia(pending, await fetchSeasonMedia(season, year)));
+        // Las series en emisión (y alguna mal fechada) están en la temporada anterior.
+        pending = names.filter(n => !found[n]);
+        if (pending.length) {
+            const prev = previousSeason(season, year);
+            Object.assign(found, matchSeasonMedia(pending, await fetchSeasonMedia(prev.season, prev.year)));
+        }
+    }
+    for (const variant of [n => n, titleVariant]) {
+        const pending = names
+            .filter(n => !found[n])
+            .map(n => [n, variant(n)])
+            .filter(([, q]) => q);
+        for (let i = 0; i < pending.length; i += 10) {
+            onProgress(Math.min(i + 10, pending.length), pending.length);
+            const batch = pending.slice(i, i + 10);
+            const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
+            const body = batch
+                .map((_, k) => `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { id coverImage { large } } }`)
+                .join(' ');
+            const vars = {};
+            batch.forEach(([, q], k) => {
+                vars[`s${k}`] = q;
+            });
+            const json = await fetchAnilistRetrying(`query(${defs}) { ${body} }`, vars);
+            batch.forEach(([n], k) => {
+                const m = json?.data?.[`q${k}`]?.media?.[0];
+                if (m) found[n] = { id: m.id, img: m.coverImage?.large };
+            });
+            await delay(700);
+        }
     }
     return found;
+}
+
+// Temporada del ranking (también para los guardados antes: «Otoño 2025»).
+function rankerSeasonInfo() {
+    if (state.season && state.season.season) return state.season;
+    const m = String(state.source || '').match(/^(\S+)\s+(\d{4})$/);
+    const s = m && SEASONS.find(x => x.label.toLowerCase() === m[1].toLowerCase());
+    return s ? { season: s.key, year: Number(m[2]) } : null;
+}
+
+// Título sin adornos para una segunda búsqueda (null si no cambia nada).
+function titleVariant(name) {
+    const v = String(name)
+        .replace(/\s*[([].*?[)\]]\s*/g, ' ') // (Rebroadcast), [TV]…
+        .replace(/^[#\s]+/, '')
+        .split(/\s*[:：]\s+/)[0]
+        .replace(/\s+/g, ' ')
+        .trim();
+    // Muy corto («Pokemon») encontraría otra serie: mejor sin portada.
+    return v && v !== name && normTitle(v).length >= 12 ? v : null;
+}
+
+const normTitle = t =>
+    String(t || '')
+        .normalize('NFKD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9぀-ヿ一-鿿]/g, '');
+
+function previousSeason(season, year) {
+    const order = ['winter', 'spring', 'summer', 'fall'];
+    const i = order.indexOf(String(season).toLowerCase());
+    return i > 0 ? { season: order[i - 1], year } : { season: 'fall', year: Number(year) - 1 };
+}
+
+// Parecido entre dos títulos normalizados (coeficiente de Dice con pares de letras).
+function titleSimilarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    // Otra temporada o secuela («6th» / «7th», «II» aparte): nunca es el mismo.
+    const nums = t => (t.match(/\d+/g) || []).join(',');
+    if (nums(a) !== nums(b)) return 0;
+    const pairs = t => {
+        const m = new Map();
+        for (let i = 0; i < t.length - 1; i++) {
+            const p = t.slice(i, i + 2);
+            m.set(p, (m.get(p) || 0) + 1);
+        }
+        return m;
+    };
+    const pa = pairs(a),
+        pb = pairs(b);
+    let common = 0;
+    pa.forEach((n, p) => {
+        common += Math.min(n, pb.get(p) || 0);
+    });
+    return (2 * common) / (Math.max(1, a.length - 1) + Math.max(1, b.length - 1));
+}
+
+// Todos los animes de una temporada en AniList (hasta 300).
+async function fetchSeasonMedia(season, year) {
+    const all = [];
+    for (let page = 1; page <= 6; page++) {
+        const json = await fetchAnilistRetrying(
+            'query($p: Int, $season: MediaSeason, $year: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage } media(season: $season, seasonYear: $year, type: ANIME) { id title { romaji english native } synonyms coverImage { large } } } }',
+            { p: page, season: String(season).toUpperCase(), year: Number(year) }
+        );
+        const pg = json?.data?.Page;
+        if (!pg) break;
+        all.push(...(pg.media || []));
+        if (!pg.pageInfo?.hasNextPage) break;
+        await delay(700);
+    }
+    return all;
+}
+
+// Cruza nombres con el listado: título exacto (normalizado) y, si no, el
+// mismo título sin adornos o uno que empiece igual (mínimo 10 caracteres).
+function matchSeasonMedia(names, media) {
+    const index = media.map(m => ({
+        m,
+        keys: [m.title?.romaji, m.title?.english, m.title?.native, ...(m.synonyms || [])].map(normTitle).filter(Boolean)
+    }));
+    const out = {};
+    names.forEach(n => {
+        const tries = [normTitle(n), normTitle(titleVariant(n))].filter(Boolean);
+        let hit = null;
+        for (const k of tries) {
+            hit = index.find(e => e.keys.includes(k));
+            if (hit) break;
+        }
+        if (!hit) {
+            const k = tries[0];
+            const candidates = index.filter(e =>
+                e.keys.some(x => Math.min(x.length, k.length) >= 10 && (x.startsWith(k) || k.startsWith(x)))
+            );
+            if (candidates.length === 1) hit = candidates[0];
+        }
+        if (!hit) {
+            // Escrituras distintas («Walküre» / «Valkyrie», «xx» / «×××»…): el
+            // más parecido, solo si se parece mucho y claramente más que el resto.
+            const scored = index
+                .map(e => ({ e, score: Math.max(...e.keys.map(x => Math.max(...tries.map(k => titleSimilarity(k, x))))) }))
+                .sort((x, y) => y.score - x.score);
+            if (scored[0] && scored[0].score >= 0.75 && (!scored[1] || scored[0].score - scored[1].score >= 0.1)) hit = scored[0].e;
+        }
+        if (hit) out[n] = { id: hit.m.id, img: hit.m.coverImage?.large };
+    });
+    return out;
 }
 
 // AniList corta con 429 si se le piden muchas cosas seguidas (una temporada
@@ -278,7 +408,7 @@ async function fillMissingCovers() {
     try {
         const byName = [...new Set(missing.filter(i => !i.anilistId).map(i => i.anime))];
         if (byName.length) {
-            const found = await resolveAnilistMedia(byName);
+            const found = await resolveAnilistMedia(byName, () => {}, rankerSeasonInfo() || {});
             missing.forEach(i => {
                 const m = !i.anilistId && found[i.anime];
                 if (m) {
@@ -493,9 +623,13 @@ async function importAnisonSeason() {
 
         // 1) ID de AniList y portada de cada anime.
         const names = [...new Set(entries.map(e => e.anime))];
-        const found = await resolveAnilistMedia(names, (done, total) => {
-            btn.textContent = `Buscando animes… ${done}/${total}`;
-        });
+        const found = await resolveAnilistMedia(
+            names,
+            (done, total) => {
+                btn.textContent = `Buscando animes… ${done}/${total}`;
+            },
+            { season: season.key, year }
+        );
 
         // 2) Vídeos de AnimeThemes: los estrenos de golpe; las series en emisión, una a una.
         btn.textContent = `Buscando vídeos…`;
@@ -541,6 +675,7 @@ async function importAnisonSeason() {
         state = emptyRankerState();
         state.kind = kind;
         state.source = seasonName;
+        state.season = { season: season.key, year };
         state.items = items;
         goToStep(2);
         const withVideo = items.filter(i => i.video).length;
