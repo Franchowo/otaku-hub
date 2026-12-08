@@ -418,14 +418,14 @@ const FAKE_PICKER = () => {
         (await page.evaluate(() => buildTopgMontajeScript('ps1'))).includes('$Inicios = @{ 1 = 42.5 }')
     );
     await page.click('#btn-topg-montaje');
-    await page.waitForFunction(() => window.__written['montar-video-top.cmd'], null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__written['montar-video-top.bat'], null, { timeout: 30000 });
     const names = Object.keys(await page.evaluate(() => window.__written)).sort();
     check(
         'Preparar montaje: plantillas, cabecera, intro, outro y el script',
         JSON.stringify(names) ===
             JSON.stringify([
                 'intro.mp4',
-                'montar-video-top.cmd',
+                'montar-video-top.bat',
                 'outro.mp4',
                 'plantillas/001 - Made in Abyss.png',
                 'plantillas/002 - Steins;Gate.png',

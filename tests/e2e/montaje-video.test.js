@@ -1,5 +1,5 @@
 // Montaje del vídeo del top: la app prepara plantillas, intro, outro y el script,
-// y el script (bash y, si hay PowerShell, también el .ps1) monta el vídeo con FFmpeg.
+// y el script (bash y, si hay PowerShell, también el .bat) monta el vídeo con FFmpeg.
 const { chromium } = require('playwright');
 const http = require('http'),
     fs = require('fs'),
@@ -175,7 +175,7 @@ function makeVideo(file, seconds, fuerte) {
         JSON.stringify(names) ===
             JSON.stringify([
                 'intro.mp4',
-                'montar-video.ps1',
+                'montar-video.bat',
                 'montar-video.sh',
                 'outro.mp4',
                 'plantillas/01 - Anime Uno.png',
@@ -189,11 +189,13 @@ function makeVideo(file, seconds, fuerte) {
         written['intro.mp4'].size === fs.statSync(path.join(ROOT, 'assets/video/intro.mp4')).size &&
             written['outro.mp4'].size === fs.statSync(path.join(ROOT, 'assets/video/outro.mp4')).size
     );
-    const ps1 = Buffer.from(written['montar-video.ps1'].b64, 'base64').toString('utf8');
+    const ps1 = Buffer.from(written['montar-video.bat'].b64, 'base64').toString('utf8');
     const sh = Buffer.from(written['montar-video.sh'].b64, 'base64').toString('utf8');
     check(
-        'Script de Windows: BOM, saltos de línea de Windows y la configuración elegida',
-        ps1.charCodeAt(0) === 0xfeff &&
+        'Script de Windows: .bat de doble clic (lanza PowerShell sin el bloqueo de scripts), saltos de Windows y la configuración elegida',
+        ps1.startsWith('<# : OTAKU HUB\r\n@echo off\r\nset "OTAKU_SCRIPT=%~f0"\r\npowershell -NoProfile -ExecutionPolicy Bypass') &&
+            ![...ps1.slice(0, ps1.indexOf('#>'))].some(c => c.charCodeAt(0) > 127) &&
+            ps1.includes('$env:OTAKU_SCRIPT') &&
             ps1.includes('\r\n') &&
             ps1.includes('$Puestos = 3 ') &&
             ps1.includes('$Segundos = 4 ') &&
@@ -211,7 +213,7 @@ function makeVideo(file, seconds, fuerte) {
             !/__[A-Z]+__|%\{/.test(sh + ps1)
     );
     const toastText = await page.textContent('#toastRegion');
-    check('Avisa de dónde se guardó y qué hacer', toastText.includes('OPs Otoño 2026') && toastText.includes('montar-video.ps1'));
+    check('Avisa de dónde se guardó y qué hacer', toastText.includes('OPs Otoño 2026') && toastText.includes('montar-video.bat'));
     await page.screenshot({ path: `${SHOTS}/montaje-video.png`, fullPage: true });
 
     // ===== Intro y outro de la app =====
@@ -320,14 +322,26 @@ function makeVideo(file, seconds, fuerte) {
         };
         run('bash', ['montar-video.sh'], 'Mac/Linux');
         if (has('pwsh')) {
-            run('pwsh', ['-NoProfile', '-NonInteractive', '-File', 'montar-video.ps1'], 'Windows (PowerShell)');
+            // Lo mismo que hace la cabecera del .bat: PowerShell ejecuta el propio archivo.
+            const runBat = label => {
+                const prev = process.env.OTAKU_SCRIPT;
+                process.env.OTAKU_SCRIPT = path.join(tmp, 'montar-video.bat');
+                run(
+                    'pwsh',
+                    ['-NoProfile', '-NonInteractive', '-Command', 'iex ([IO.File]::ReadAllText($env:OTAKU_SCRIPT, [Text.Encoding]::UTF8))'],
+                    label
+                );
+                if (prev === undefined) delete process.env.OTAKU_SCRIPT;
+                else process.env.OTAKU_SCRIPT = prev;
+            };
+            runBat('Windows (.bat)');
             if (results.some(x => x.startsWith('❌ Windows'))) {
                 const diag = spawnSync(
                     'pwsh',
                     [
                         '-NoProfile',
                         '-Command',
-                        "Write-Host 'hola'; $PSVersionTable.PSVersion.ToString(); $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./montar-video.ps1).Path, [ref]$null, [ref]$e); 'errores: ' + ($e | Out-String); Get-ChildItem -Recurse | Select-Object -ExpandProperty Name; & ./montar-video.ps1 *>&1 | Select-Object -First 40"
+                        "Write-Host 'hola'; $PSVersionTable.PSVersion.ToString(); $e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Resolve-Path ./montar-video.bat).Path), [ref]$null, [ref]$e); 'errores: ' + ($e | Out-String); Get-ChildItem -Recurse | Select-Object -ExpandProperty Name"
                     ],
                     { cwd: tmp, env: { ...process.env, OTAKU_NO_PAUSE: '1' }, encoding: 'utf8', timeout: 240000 }
                 );
@@ -338,7 +352,7 @@ function makeVideo(file, seconds, fuerte) {
                     )
                 );
             }
-        } else results.push('ℹ️ PowerShell no está instalado aquí: el .ps1 no se ejecuta en esta máquina');
+        } else results.push('ℹ️ PowerShell no está instalado aquí: el .bat no se ejecuta en esta máquina');
         // Falta un vídeo: se salta ese puesto y avisa.
         fs.unlinkSync(path.join(tmp, '02 - Anime Dos - OP1 - Dos.mp4'));
         const r = spawnSync('bash', ['montar-video.sh'], { cwd: tmp, encoding: 'utf8', timeout: 240000 });
@@ -369,7 +383,7 @@ function makeVideo(file, seconds, fuerte) {
         'Sin selector de carpeta: un ZIP válido con todo (para descomprimir junto a los vídeos)',
         download.suggestedFilename() === 'OTAKU HUB - Ranking de openings - Otono 2026 - 2026-12-06 - Ranking - montaje.zip' &&
             list ===
-                'intro.mp4 | montar-video.ps1 | montar-video.sh | outro.mp4 | plantillas/01 - Anime Uno.png | plantillas/02 - Anime Dos.png | plantillas/03 - Anime Tres.png',
+                'intro.mp4 | montar-video.bat | montar-video.sh | outro.mp4 | plantillas/01 - Anime Uno.png | plantillas/02 - Anime Dos.png | plantillas/03 - Anime Tres.png',
         `${download.suggestedFilename()} · ${list}`
     );
     fs.unlinkSync(zipPath);

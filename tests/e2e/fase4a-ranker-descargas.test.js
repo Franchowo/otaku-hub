@@ -249,8 +249,8 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     };
     const cmd = await grab('Script para Windows');
     check(
-        'Script de Windows: .cmd de doble clic que lanza PowerShell sin el bloqueo de scripts y se ejecuta a sí mismo',
-        cmd.name === 'descargar-videos.cmd' &&
+        'Script de Windows: .bat de doble clic que lanza PowerShell sin el bloqueo de scripts y se ejecuta a sí mismo',
+        cmd.name === 'descargar-videos.bat' &&
             cmd.text.startsWith(
                 '<# : OTAKU HUB\r\n@echo off\r\nset "OTAKU_SCRIPT=%~f0"\r\npowershell -NoProfile -ExecutionPolicy Bypass'
             ) &&
@@ -269,7 +269,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     );
     const ps1 = await grab('la versión .ps1');
     check(
-        'Versión .ps1 (por si el .cmd no se abre): con BOM y el mismo contenido',
+        'Versión .ps1 (por si el .bat no se abre): con BOM y el mismo contenido',
         ps1.name === 'descargar-videos.ps1' &&
             ps1.text.charCodeAt(0) === 0xfeff &&
             ps1.text.slice(1) === cmd.text.slice(cmd.text.indexOf('#>\r\n') + 4)

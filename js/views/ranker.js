@@ -1616,7 +1616,7 @@ function videoFallbackHTML() {
                 <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('txt')">📄 Lista de enlaces</button>
             </div>
             <ul class="ranker-fallback-help">
-                <li><strong>Windows:</strong> guarda el archivo en tu escritorio y ábrelo con <strong>doble clic</strong>. Si Windows avisa de que lo ha protegido: «Más información» → «Ejecutar de todas formas». Si lo guarda como «descargar-videos (1).cmd» da igual: vale cualquiera.
+                <li><strong>Windows:</strong> guarda el archivo en tu escritorio y ábrelo con <strong>doble clic</strong>. Si Windows avisa de que lo ha protegido: «Más información» → «Ejecutar de todas formas». Si lo guarda como «descargar-videos (1).bat» da igual: vale cualquiera.
                     <br>¿No se abre? Descarga <button type="button" class="link-btn" onclick="downloadVideoScript('ps1')">la versión .ps1</button> y, en una ventana de PowerShell, escribe <code>powershell -NoExit -ExecutionPolicy Bypass -File </code> (con un espacio al final), arrastra el archivo a la ventana y pulsa Intro.</li>
                 <li><strong>Mac / Linux:</strong> guárdalo en tu escritorio y en Terminal: <code>sh ~/Desktop/descargar-videos.sh</code></li>
                 <li><strong>Lista:</strong> un enlace por línea para un gestor de descargas (solo los vídeos de AnimeThemes y tus enlaces).</li>
@@ -1799,7 +1799,7 @@ function animethemesWebSeasons() {
     return [`${info.year}/${info.season}`, `${prev.year}/${prev.season}`];
 }
 
-// .cmd: se abre con doble clic. La cabecera la lee cmd (lanza PowerShell sin
+// .bat: se abre con doble clic. La cabecera la lee cmd (lanza PowerShell sin
 // el bloqueo de scripts descargados) y PowerShell la toma por un comentario
 // <# … #>; después ejecuta el resto del propio archivo. El script usa
 // $env:OTAKU_SCRIPT para saber en qué carpeta está.
@@ -1946,7 +1946,7 @@ function buildVideoScript(kind, opts = {}) {
 }
 
 function downloadVideoScript(kind) {
-    const names = { cmd: 'descargar-videos.cmd', ps1: 'descargar-videos.ps1', sh: 'descargar-videos.sh', txt: 'enlaces-videos.txt' };
+    const names = { cmd: 'descargar-videos.bat', ps1: 'descargar-videos.ps1', sh: 'descargar-videos.sh', txt: 'enlaces-videos.txt' };
     // PowerShell 5 lee bien tildes y japonés solo si el archivo lleva BOM UTF-8.
     const content = (kind === 'ps1' ? '\ufeff' : '') + buildVideoScript(kind);
     const a = document.createElement('a');
