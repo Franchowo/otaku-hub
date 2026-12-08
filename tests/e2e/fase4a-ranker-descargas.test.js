@@ -345,6 +345,36 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
             allYt.includes("'https://www.youtube.com/watch?v=abc123'") &&
             (await page.$$('#ranker-video-fallback .ranker-link input')).length === 4
     );
+    const web = await page.evaluate(() => {
+        state.season = { season: 'fall', year: 2026 };
+        state.items[0].anilistId = 1111; // sin vídeo y con ID: prueba antes la web de AnimeThemes
+        state.items[1].anilistId = 2222;
+        state.items[1].slug = 'ED2';
+        return { ps1: buildVideoScript('ps1'), sh: buildVideoScript('sh') };
+    });
+    check(
+        'Windows: lo que tiene ID de AniList se busca antes en la web de AnimeThemes (temporada y la anterior) y, si no, YouTube',
+        web.ps1.includes("$Temporadas = @('2026/fall', '2026/summer')") &&
+            web.ps1.includes('function AT-Web(') &&
+            web.ps1.includes(
+                "AT-Web 1111 'OP' 1 'Brave Shine' 'fatestay_night_ubw' (Join-Path $dir '1 - Fate stay night UBW - OP1 - Brave Shine.webm')".replace(
+                    "'1 - ",
+                    "'01 - "
+                )
+            ) &&
+            web.ps1.includes("AT-Web 2222 'ED' 2 'Sin Vídeo' 'solo_youtube'") &&
+            /AT-Web 1111[^\n]+\)\)\) \{ if \(Get-Command yt-dlp/.test(web.ps1),
+        web.ps1
+            .split('\r\n')
+            .filter(l => l.includes('AT-Web '))
+            .slice(0, 2)
+            .join(' || ')
+            .slice(0, 400)
+    );
+    check(
+        'Con el enlace de YouTube pegado a mano no se busca en AnimeThemes; el script de Mac no cambia',
+        !web.ps1.includes('AT-Web 0 ') && !/AT-Web \d+ [^\n]+JoJo/.test(web.ps1) && !web.sh.includes('AT-Web')
+    );
     check('Rechaza enlaces que no son de YouTube', (await page.evaluate(() => youtubeLink('https://evil.example/x'))) === '');
     await context.close();
 
