@@ -32,7 +32,7 @@ const TOPG_MAIN_FORMATS = ['TV', 'TV_SHORT'];
 const TOPG_WALK = ['SEQUEL', 'PREQUEL', 'PARENT'];
 const TOPG_LEAF = ['SIDE_STORY', 'SUMMARY'];
 const TOPG_FIELDS =
-    'id type format episodes status season seasonYear startDate { year month } title { romaji english } synonyms coverImage { extraLarge large } studios(isMain: true) { nodes { name } } nextAiringEpisode { episode } relations { edges { relationType node { id type format title { romaji english } synonyms } } }';
+    'id idMal type format episodes status season seasonYear startDate { year month } title { romaji english } synonyms coverImage { extraLarge large } studios(isMain: true) { nodes { name } } nextAiringEpisode { episode } relations { edges { relationType node { id type format title { romaji english } synonyms } } }';
 
 let topG = readStoredJSON(TOPG_KEY, null) || { file: '', year: new Date().getFullYear(), rows: [], media: {} };
 let topgBusy = false;
@@ -170,6 +170,7 @@ function topgCompact(m) {
         s: m.season || '',
         sy: m.seasonYear || null,
         c: m.coverImage?.extraLarge || m.coverImage?.large || '',
+        mal: m.idMal || null,
         std: (m.studios?.nodes || []).map(n => n.name).filter(Boolean)
     };
 }
@@ -403,6 +404,7 @@ async function detectTopGlobal(onlyPending = true) {
         topgBusy = false;
         renderTopGlobal();
     }
+    topgFillSongs(true);
 }
 
 // Búsqueda a mano para un puesto (por si se equivocó o no lo encontró).
@@ -435,6 +437,9 @@ async function topgSetRoot(i, id) {
     row.coverId = null;
     row.themes = null;
     row.theme = null;
+    if ((row.malSongs || []).some(t => t.text === row.songText)) row.songText = '';
+    row.malSongs = null;
+    row.malAll = false;
     try {
         await topgWalk([row], () => {});
     } catch (e) {
@@ -442,6 +447,7 @@ async function topgSetRoot(i, id) {
     }
     saveTopG();
     renderTopGlobal();
+    if (row.root) topgLoadSongs(i);
 }
 
 // --- Ficha: temporadas incluidas, episodios y estudios ---
@@ -522,7 +528,7 @@ async function topgLoadThemes(i, silent = false) {
         await delay(300);
     }
     row.themes = themes;
-    if (themes.length && !row.theme) topgPickTheme(i, 0, false);
+    if (themes.length && !row.theme) topgPickTheme(i, 0, false, true);
     saveTopG();
     if (!silent) renderTopGlobal();
     return true;
@@ -551,14 +557,155 @@ async function topgLoadAllThemes() {
     }
 }
 
-function topgPickTheme(i, k, render = true) {
+function topgPickTheme(i, k, render = true, keepSong = false) {
     const row = topG.rows[i];
     const t = row && row.themes && row.themes[Number(k)];
     if (!t) return;
     row.theme = t;
-    row.songText = t.song ? `"${t.song}"${t.artists ? ` by ${t.artists}` : ''}` : '';
+    if (!keepSong || !row.songText) row.songText = t.song ? `"${t.song}"${t.artists ? ` by ${t.artists}` : ''}` : '';
     saveTopG();
     if (render) renderTopGlobal();
+}
+
+// --- Canción: openings de MyAnimeList (vía Jikan, su API pública sin clave) ---
+let topgJikanGap = 1100; // ms entre peticiones: Jikan admite 3 por segundo y 60 por minuto
+let topgJikanNext = 0;
+const topgJikanCache = {}; // id de MAL → openings (solo en memoria)
+let topgSongsBusy = false;
+
+async function topgJikanTurn() {
+    const now = Date.now();
+    const at = Math.max(now, topgJikanNext);
+    topgJikanNext = at + topgJikanGap;
+    if (at > now) await delay(at - now);
+}
+
+// «1: "Gurenge (紅蓮華)" by LiSA (eps 1-19)» → { n: 1, song: 'Gurenge', artists: 'LiSA', eps: 'eps 1-19' }
+function parseMalTheme(raw) {
+    let t = String(raw || '').trim();
+    const num = t.match(/^#?(\d+)\s*:\s*/);
+    if (num) t = t.slice(num[0].length);
+    let eps = '';
+    for (let m; (m = t.match(/\s*\(((?:eps?|episodes?)\b[^)]*)\)\s*$/i));) {
+        eps = eps || m[1];
+        t = t.slice(0, m.index);
+    }
+    // Lo escrito en japonés entre paréntesis no cabe en la plantilla.
+    const clean = x =>
+        x
+            .replace(/\s*\([^)]*[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef][^)]*\)/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    const m = t.match(/^"(.+)"\s+by\s+(.+)$/i);
+    const song = clean(m ? m[1] : t.replace(/^"|"$/g, ''));
+    const artists = m ? clean(m[2]) : '';
+    if (!song) return null;
+    return { n: num ? Number(num[1]) : null, song, artists, eps, text: `"${song}"${artists ? ` by ${artists}` : ''}` };
+}
+
+// null si Jikan no responde; [] si MyAnimeList no tiene openings de ese anime.
+async function fetchMalOpenings(malId) {
+    if (topgJikanCache[malId]) return topgJikanCache[malId];
+    for (let tries = 0; tries < 4; tries++) {
+        await topgJikanTurn();
+        let res = null;
+        try {
+            res = await fetch(`https://api.jikan.moe/v4/anime/${Number(malId)}/themes`);
+        } catch (e) {
+            res = null;
+        }
+        if (res && res.ok) {
+            const json = await res.json().catch(() => null);
+            if (json) return (topgJikanCache[malId] = (json.data?.openings || []).map(parseMalTheme).filter(Boolean));
+        }
+        if (res && res.status === 404) return (topgJikanCache[malId] = []);
+        await delay(res && res.status === 429 ? 3000 : 1000 * (tries + 1));
+    }
+    return null;
+}
+
+// Lo guardado antes de pedir idMal a AniList no lo tiene: se pide aparte.
+async function topgEnsureMal(ids) {
+    const miss = ids.filter(id => topG.media[id] && topG.media[id].mal === undefined);
+    for (let k = 0; k < miss.length; k += 50) {
+        const data = await topgGql(
+            'query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids) { id idMal } } }',
+            { ids: miss.slice(k, k + 50) },
+            () => {}
+        );
+        (data?.Page?.media || []).forEach(m => topG.media[m.id] && (topG.media[m.id].mal = m.idMal || null));
+    }
+}
+
+// Openings de la serie: la primera temporada (o la primera que tenga), o
+// con all, de todas sus temporadas, películas y OVAs. Si la canción está
+// vacía, se rellena con el primero.
+async function topgLoadSongs(i, all = false, silent = false) {
+    const row = topG.rows[i];
+    if (!row || !row.root) return true;
+    const { main, all: every } = topgSummary(row);
+    const entries = [...main, ...every.filter(m => !main.includes(m) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(m.f))];
+    try {
+        await topgEnsureMal(entries.map(m => m.id));
+    } catch (e) {
+        if (!silent) toast('AniList no responde; prueba en un minuto.', { type: 'error' });
+        return false;
+    }
+    const songs = [];
+    for (const m of entries) {
+        if (!m.mal) continue;
+        const list = await fetchMalOpenings(m.mal);
+        if (list === null) {
+            if (!silent) toast('MyAnimeList (Jikan) no responde; prueba en un minuto o escribe la canción.', { type: 'error' });
+            return false;
+        }
+        list.forEach(t => songs.push({ ...t, entry: m.t, mal: m.mal }));
+        if (!all && songs.length) break;
+    }
+    row.malSongs = songs;
+    row.malAll = all || entries.filter(m => m.mal).length <= 1;
+    if (!row.songText && songs.length) row.songText = songs[0].text;
+    saveTopG();
+    if (!silent) renderTopGlobal();
+    return true;
+}
+
+// Rellena la canción de todos los puestos que aún no tienen la lista.
+async function topgFillSongs(auto = false) {
+    if (topgSongsBusy) return;
+    const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topG.rows[i].malSongs);
+    if (!todo.length) return;
+    topgSongsBusy = true;
+    const btn = document.getElementById('btn-topg-songs');
+    const quiet = () => !document.getElementById('topgList')?.contains(document.activeElement);
+    let done = 0;
+    try {
+        for (const i of todo) {
+            if (btn) btn.textContent = `Rellenando canciones… ${++done}/${todo.length}`;
+            const ok = await topgLoadSongs(i, false, true);
+            if (!ok) {
+                toast('MyAnimeList (Jikan) no responde: las canciones que faltan, más tarde con «Rellenar canciones».', {
+                    type: 'error'
+                });
+                break;
+            }
+            if (done % 10 === 0 && quiet()) renderTopGlobal();
+        }
+    } finally {
+        topgSongsBusy = false;
+        if (btn) btn.textContent = '🎤 Rellenar canciones (MyAnimeList)';
+        saveTopG();
+        if (quiet() || !auto) renderTopGlobal();
+    }
+}
+
+function topgPickSong(i, k) {
+    const row = topG.rows[i];
+    const t = row && row.malSongs && row.malSongs[Number(k)];
+    if (!t) return;
+    row.songText = t.text;
+    saveTopG();
+    renderTopGlobal();
 }
 
 function topgSetField(i, field, value) {
@@ -991,6 +1138,20 @@ function topgRowHTML(row, i) {
                   )}</select>${row.theme && row.theme.video ? ` <button type="button" class="chip-btn accent-magenta chip-btn--sm" onclick="toggleOpening(this, ${jsArg(row.theme.video)})">▶ Escuchar</button>` : ''}`
             : '<span class="ranker-help ranker-help--small">AnimeThemes no tiene openings de este anime: usa un enlace de YouTube.</span>'
         : `<button type="button" class="chip-btn accent-cyan chip-btn--sm" onclick="topgLoadThemes(${i})">🎵 Openings de AnimeThemes</button>`;
+    const songs = row.malSongs
+        ? row.malSongs.length
+            ? `<select onchange="topgPickSong(${i}, this.value)" aria-label="Canción de MyAnimeList del puesto ${row.pos}">${row.malSongs
+                  .map(
+                      (t, k) =>
+                          `<option value="${k}" ${t.text === row.songText ? 'selected' : ''}>${esc(t.entry)} · OP${t.n || k + 1} · ${esc(t.text)}${t.eps ? ` (${esc(t.eps)})` : ''}</option>`
+                  )
+                  .join(
+                      ''
+                  )}${row.malSongs.some(t => t.text === row.songText) ? '' : '<option value="" selected>Escrita a mano</option>'}</select>${row.malAll ? '' : ` <button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i}, true)">+ Otras temporadas</button>`}`
+            : `<span class="ranker-help ranker-help--small">MyAnimeList no tiene openings de este anime: escríbela a mano.</span>${row.malAll ? '' : ` <button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i}, true)">+ Otras temporadas</button>`}`
+        : row.root
+          ? `<button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i})">🎤 Canciones de MyAnimeList</button>`
+          : '';
     const q = encodeURIComponent(`${row.name} opening ${row.theme && row.theme.song ? row.theme.song : ''}`.trim());
     return `
         <article class="topg-row${row.status !== 'ok' ? ' topg-row--warn' : ''}">
@@ -1011,6 +1172,7 @@ function topgRowHTML(row, i) {
                         </div>
                     </details>
                     <div class="topg-op">${themes}</div>
+                    <div class="topg-op topg-songs">${songs}</div>
                     <div class="topg-fields">
                         <label>Canción <input type="text" value="${esc(row.songText || '')}" placeholder='"Canción" by Artista' onchange="topgSetField(${i}, 'songText', this.value)"></label>
                         <label>Enlace de YouTube <input type="url" inputmode="url" value="${esc(row.videoLink || '')}" placeholder="Si no está en AnimeThemes" onchange="topgSetField(${i}, 'videoLink', this.value)"></label>

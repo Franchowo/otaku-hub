@@ -45,6 +45,7 @@ const CSV = [
 const cover = id => ({ extraLarge: `https://img.example/${id}.png`, large: '' });
 const M = (id, romaji, format, year, eps, studios, rel = [], extra = {}) => ({
     id,
+    idMal: id * 10,
     type: 'ANIME',
     format,
     episodes: eps,
@@ -107,6 +108,13 @@ const SEARCH = {
     'Kimi no Na wa.': [402, 401]
 };
 let anilistCalls = 0;
+// Openings de MyAnimeList (Jikan) por id de MAL; el resto, 404.
+const JIKAN = {
+    1010: ['1: "Deep in Abyss (ディープ・イン・アビス)" by Miyu Tomita, Mariya Ise (富田美憂) (eps 1-13)'],
+    1020: ['1: "Katachi" by Riko (eps 1-12)', '2: "Hollow" by Reg (ep 13)'],
+    2010: ['"Hacking to the Gate" by Kanako Itou (eps 1-24)']
+};
+let jikanCalls = 0;
 
 const FAKE_PICKER = () => {
     window.__written = {};
@@ -148,6 +156,22 @@ const FAKE_PICKER = () => {
         r.fulfill({ status: 200, contentType: 'image/png', body: png, headers: { 'Access-Control-Allow-Origin': '*' } })
     );
     await context.route(/api\.animethemes\.moe/, r => r.fulfill({ status: 503, body: '' }));
+    await context.route(/api\.jikan\.moe/, r => {
+        jikanCalls++;
+        const id = Number(
+            r
+                .request()
+                .url()
+                .match(/anime\/(\d+)\/themes/)[1]
+        );
+        if (!JIKAN[id]) return r.fulfill({ status: 404, contentType: 'application/json', body: '{"status":404}' });
+        r.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'Access-Control-Allow-Origin': '*' },
+            body: JSON.stringify({ data: { openings: JIKAN[id], endings: [] } })
+        });
+    });
     await context.route(/graphql\.anilist/, r => {
         anilistCalls++;
         const { query, variables } = JSON.parse(r.request().postData());
@@ -208,6 +232,7 @@ const FAKE_PICKER = () => {
     );
 
     // ===== Detección =====
+    await page.evaluate(() => (topgJikanGap = 0));
     await page.setInputFiles('#topgCsv', {
         name: 'all-time-top-200-2026-12-08.csv',
         mimeType: 'text/csv',
@@ -251,8 +276,42 @@ const FAKE_PICKER = () => {
     check('El que no existe queda «Sin encontrar» para buscarlo a mano', by(6).st === 'notfound' && by(2).st === 'ok');
     check('Pocas peticiones a AniList (búsquedas en lote)', anilistCalls <= 15, `${anilistCalls} peticiones`);
 
+    // ===== Canción de MyAnimeList =====
+    await page.waitForFunction(() => topG.rows.filter(r => r.root).every(r => r.malSongs), null, { timeout: 30000 });
+    const songs = await page.evaluate(() => topG.rows.map(r => r.songText || ''));
+    check(
+        'Canción rellenada sola con el OP1 de MyAnimeList (sin numeración, episodios ni japonés)',
+        songs[0] === '"Deep in Abyss" by Miyu Tomita, Mariya Ise' && songs[1] === '"Hacking to the Gate" by Kanako Itou',
+        JSON.stringify(songs.slice(0, 2))
+    );
+    check('Sin openings en MyAnimeList, la canción queda vacía', songs[2] === '' && songs[5] === '');
+    check('Una petición a Jikan por anime (solo la primera temporada)', jikanCalls <= 6, `${jikanCalls} peticiones`);
+    const malParsed = await page.evaluate(() =>
+        ['#3: "Gurenge (紅蓮華)" by LiSA (eps 1-19, 21)', 'Sin comillas by Nadie', '"Solo título"'].map(t => parseMalTheme(t))
+    );
+    check(
+        'Lee los formatos de MyAnimeList',
+        malParsed[0].n === 3 &&
+            malParsed[0].text === '"Gurenge" by LiSA' &&
+            malParsed[0].eps === 'eps 1-19, 21' &&
+            malParsed[2].text === '"Solo título"',
+        JSON.stringify(malParsed.map(x => x.text))
+    );
+
     // ===== Vista =====
     await page.click('#topgTabs >> text=/^TOP 10$/');
+    check(
+        'Desplegable con las canciones de MyAnimeList',
+        (await page.textContent('#topgList .topg-row:first-child .topg-songs select')).includes('OP1 · "Deep in Abyss"')
+    );
+    await page.click('#topgList .topg-row:first-child >> text=+ Otras temporadas');
+    await page.waitForFunction(() => topG.rows[0].malAll && topG.rows[0].malSongs.length === 3);
+    await page.selectOption('#topgList .topg-row:first-child .topg-songs select', '1');
+    check(
+        '«Otras temporadas» añade los openings de la secuela y se puede elegir',
+        (await page.evaluate(() => topG.rows[0].songText)) === '"Katachi" by Riko' &&
+            (await page.textContent('#topgList .topg-row:first-child .topg-songs')).includes('OP2 · "Hollow" by Reg (ep 13)')
+    );
     const rowsShown = await page.$$('#topgList .topg-row');
     check('Lista por secciones con los 6 puestos', rowsShown.length === 6, `${rowsShown.length}`);
     const firstText = await page.textContent('#topgList .topg-row');
