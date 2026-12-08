@@ -5,7 +5,7 @@
 // hace falta para montar el vídeo con FFmpeg en el ordenador del usuario:
 // - plantillas/NN - Anime.png (las de la sección Plantillas),
 // - intro.mp4 y outro.mp4 (assets/video),
-// - montar-video.ps1 (Windows) y montar-video.sh (Mac/Linux).
+// - montar-video.bat (Windows, doble clic) y montar-video.sh (Mac/Linux).
 // El script junta: intro → puestos del último al primero (cada uno con su
 // OP/ED y su plantilla encima) → outro, con transiciones y el volumen
 // igualado. De cada vídeo coge los N segundos más intensos (suele ser el
@@ -49,11 +49,11 @@ function plantillasBaseName() {
 const MONTAJE_PS1 = String.raw`# OTAKU HUB: monta el vídeo del top con FFmpeg.
 # Este archivo va en la carpeta con los vídeos del ranking ("01 - ....webm"),
 # junto a la carpeta "plantillas", intro.mp4 y outro.mp4.
-# Clic derecho > Ejecutar con PowerShell.
+# Se abre con doble clic (montar-video.bat).
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
-$Dir = $PSScriptRoot
+$Dir = if ($env:OTAKU_SCRIPT) { Split-Path -Parent $env:OTAKU_SCRIPT } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $Salida = Join-Path $Dir __TITULO__
 $Puestos = __PUESTOS__        # se monta del puesto __PUESTOS__ al 1
 $Segundos = __SEGUNDOS__        # duración de cada puesto
@@ -261,12 +261,14 @@ echo "Listo: $SALIDA"
 function buildMontajeScript(kind, cfg = montajeConfig()) {
     const file = `${cfg.title}.mp4`;
     const entries = Object.entries(cfg.starts);
-    if (kind === 'ps1') {
-        return MONTAJE_PS1.replace(/__TITULO__/g, () => `'${file.replace(/'/g, "''")}'`)
+    if (kind === 'ps1' || kind === 'bat') {
+        const body = MONTAJE_PS1.replace(/__TITULO__/g, () => `'${file.replace(/'/g, "''")}'`)
             .replace(/__PUESTOS__/g, String(cfg.count))
             .replace(/__SEGUNDOS__/g, String(cfg.seconds))
             .replace('__INICIOS__', entries.map(([p, s]) => `${p} = ${s}`).join('; '))
-            .replace(/\n/g, '\r\n');
+            .split('\n');
+        // .bat: doble clic; lanza PowerShell sin el bloqueo de scripts (ver CMD_LAUNCHER).
+        return (kind === 'bat' ? [...CMD_LAUNCHER, ...body] : body).join('\r\n');
     }
     // En el texto de arriba «%{» es «${» (para que JavaScript no lo interprete).
     return MONTAJE_SH.replace(/%\{/g, '$' + '{')
@@ -331,8 +333,7 @@ async function prepararMontaje() {
         btn.textContent = 'Intro y outro… ⏳';
         const [intro, outro] = await Promise.all([fetchBytes(MONTAJE_ASSETS.intro), fetchBytes(MONTAJE_ASSETS.outro)]);
         files.push({ name: 'intro.mp4', data: intro }, { name: 'outro.mp4', data: outro });
-        // PowerShell 5 lee bien las tildes solo si el archivo lleva BOM UTF-8.
-        files.push({ name: 'montar-video.ps1', data: enc.encode('﻿' + buildMontajeScript('ps1', cfg)) });
+        files.push({ name: 'montar-video.bat', data: enc.encode(buildMontajeScript('bat', cfg)) });
         files.push({ name: 'montar-video.sh', data: enc.encode(buildMontajeScript('sh', cfg)) });
         if (dir) {
             const sub = await dir.getDirectoryHandle('plantillas', { create: true });
@@ -343,12 +344,12 @@ async function prepararMontaje() {
                 await w.write(f.data);
                 await w.close();
             }
-            toast(`Montaje preparado en "${dir.name}". Ahora ejecuta montar-video.ps1 (clic derecho → Ejecutar con PowerShell).`, {
+            toast(`Montaje preparado en "${dir.name}". Ahora abre montar-video.bat con doble clic.`, {
                 type: 'success'
             });
         } else {
             downloadBlob(makeZip(files), `${plantillasBaseName()} - montaje.zip`);
-            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y ejecuta montar-video.ps1.', { type: 'success' });
+            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y abre montar-video.bat con doble clic.', { type: 'success' });
         }
     } catch (e) {
         toast(`No se pudo preparar el montaje. ${e.message || ''}`.trim(), { type: 'error' });

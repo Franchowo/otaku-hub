@@ -813,7 +813,7 @@ function topgDownloadList() {
 
 function downloadTopgVideoScript(kind) {
     if (!topG.rows.length) return;
-    const names = { cmd: 'descargar-videos-top.cmd', ps1: 'descargar-videos-top.ps1', sh: 'descargar-videos-top.sh' };
+    const names = { cmd: 'descargar-videos-top.bat', ps1: 'descargar-videos-top.ps1', sh: 'descargar-videos-top.sh' };
     const body = buildVideoScript(kind, { list: topgDownloadList(), folder: topgFolder(), seasons: [] });
     downloadBlob(new Blob([(kind === 'ps1' ? '\uFEFF' : '') + body], { type: 'text/plain;charset=utf-8' }), names[kind]);
 }
@@ -1069,7 +1069,7 @@ async function prepararTopgMontaje() {
         if (btn) btn.textContent = 'Intro y outro… ⏳';
         const [intro, outro] = await Promise.all([fetchBytes(MONTAJE_ASSETS.intro), fetchBytes(MONTAJE_ASSETS.outro)]);
         files.push({ name: 'intro.mp4', data: intro }, { name: 'outro.mp4', data: outro });
-        files.push({ name: 'montar-video-top.cmd', data: enc.encode(buildTopgMontajeScript('cmd')) });
+        files.push({ name: 'montar-video-top.bat', data: enc.encode(buildTopgMontajeScript('cmd')) });
         if (dir) {
             const sub = await dir.getDirectoryHandle('plantillas', { create: true });
             for (const f of files) {
@@ -1079,10 +1079,10 @@ async function prepararTopgMontaje() {
                 await w.write(f.data);
                 await w.close();
             }
-            toast(`Montaje preparado en "${dir.name}". Ahora abre montar-video-top.cmd con doble clic.`, { type: 'success' });
+            toast(`Montaje preparado en "${dir.name}". Ahora abre montar-video-top.bat con doble clic.`, { type: 'success' });
         } else {
             downloadBlob(makeZip(files), `${topgFolder()} - montaje.zip`);
-            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y abre montar-video-top.cmd.', { type: 'success' });
+            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y abre montar-video-top.bat.', { type: 'success' });
         }
     } catch (e) {
         toast(`No se pudo preparar el montaje. ${e.message || ''}`.trim(), { type: 'error' });
