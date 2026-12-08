@@ -561,36 +561,6 @@
                         }
                     }
                 }
-                // Huecos para las pantallas finales de YouTube (vídeos recomendados)
-                [
-                    [1060, 360],
-                    [1060, 700]
-                ].forEach(([x, y], i) => {
-                    const k = easeBack(prog(t, 1.0 + i * 0.25, 1.6 + i * 0.25));
-                    if (k <= 0) return;
-                    const w = 640,
-                        h = 300;
-                    ctx.save();
-                    ctx.translate(x + w / 2 + 40, y + h / 2 - 20);
-                    ctx.scale(k, k);
-                    ctx.shadowColor = 'rgba(123,77,255,0.6)';
-                    ctx.shadowBlur = 30 + 15 * pulse(t);
-                    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-                    roundRect(-w / 2, -h / 2, w, h, 28);
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = '#ffffff';
-                    ctx.lineWidth = 8;
-                    ctx.stroke();
-                    ctx.fillStyle = 'rgba(58,35,102,0.35)';
-                    ctx.beginPath();
-                    ctx.moveTo(-28, -40);
-                    ctx.lineTo(42, 0);
-                    ctx.lineTo(-28, 40);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.restore();
-                });
                 PETALS.forEach((p, i) => i % 2 === 1 && petal(p, t));
                 const fadeIn = 1 - prog(t, 0, 0.5),
                     fadeOut = prog(t, 14, 15);
