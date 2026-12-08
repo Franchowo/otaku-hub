@@ -115,6 +115,21 @@ const JIKAN = {
     2010: ['"Hacking to the Gate" by Kanako Itou (eps 1-24)']
 };
 let jikanCalls = 0;
+// Anison Charts: un archivo por temporada. Steins;Gate (primavera 2011) no
+// está: su canción sale de MyAnimeList.
+const ANISON = {
+    'spring-2017': {
+        newAnime: [
+            ['Made in Abyss', 1, 'OP', 'Deep in Abyss', 'Miyu Tomita, Mariya Ise'],
+            ['Made in Abyss', 1, 'ED', 'Tabi no Hidarite', 'Miyu Tomita']
+        ],
+        ongoingAnime: []
+    },
+    'spring-2022': { newAnime: [['Made in Abyss: Retsujitsu no Ougonkyou', 1, 'OP', 'Katachi', 'Riko']] },
+    'spring-2020': { movieSongs: [['Made in Abyss: Fukaki Tamashii no Reimei', null, 'ED', 'Hollow', 'Reg']] }
+};
+let anisonCalls = 0;
+const anisonKeys = [];
 
 const FAKE_PICKER = () => {
     window.__written = {};
@@ -156,6 +171,21 @@ const FAKE_PICKER = () => {
         r.fulfill({ status: 200, contentType: 'image/png', body: png, headers: { 'Access-Control-Allow-Origin': '*' } })
     );
     await context.route(/api\.animethemes\.moe/, r => r.fulfill({ status: 503, body: '' }));
+    await context.route(/anisonpreviews\.com/, r => {
+        anisonCalls++;
+        anisonKeys.push(r.request().url());
+        const key = r
+            .request()
+            .url()
+            .match(/season\/([a-z]+-\d+)\.json/)[1];
+        if (!ANISON[key]) return r.fulfill({ status: 404, body: '' });
+        r.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'Access-Control-Allow-Origin': '*' },
+            body: JSON.stringify(ANISON[key])
+        });
+    });
     await context.route(/api\.jikan\.moe/, r => {
         jikanCalls++;
         const id = Number(
@@ -276,16 +306,23 @@ const FAKE_PICKER = () => {
     check('El que no existe queda «Sin encontrar» para buscarlo a mano', by(6).st === 'notfound' && by(2).st === 'ok');
     check('Pocas peticiones a AniList (búsquedas en lote)', anilistCalls <= 15, `${anilistCalls} peticiones`);
 
-    // ===== Canción de MyAnimeList =====
-    await page.waitForFunction(() => topG.rows.filter(r => r.root).every(r => r.malSongs), null, { timeout: 30000 });
+    // ===== Canciones: Anison Charts y, si no tiene, MyAnimeList =====
+    await page.waitForFunction(() => topG.rows.filter(r => r.root).every(r => r.songsDone), null, { timeout: 30000 });
     const songs = await page.evaluate(() => topG.rows.map(r => r.songText || ''));
     check(
-        'Canción rellenada sola con el OP1 de MyAnimeList (sin numeración, episodios ni japonés)',
+        'Canción rellenada sola: OP1 de Anison Charts y, si no lo tiene, de MyAnimeList',
         songs[0] === '"Deep in Abyss" by Miyu Tomita, Mariya Ise' && songs[1] === '"Hacking to the Gate" by Kanako Itou',
         JSON.stringify(songs.slice(0, 2))
     );
-    check('Sin openings en MyAnimeList, la canción queda vacía', songs[2] === '' && songs[5] === '');
-    check('Una petición a Jikan por anime (solo la primera temporada)', jikanCalls <= 6, `${jikanCalls} peticiones`);
+    const list0 = () => page.evaluate(() => topG.rows[0].songs.map(t => `${t.kind}${t.n || ''} ${t.song}${t.src === 'mal' ? '*' : ''}`));
+    check(
+        'Anison Charts: openings de todas las temporadas y los temas de la película (sin endings de la serie)',
+        JSON.stringify(await list0()) === '["OP1 Deep in Abyss","OP1 Katachi","ED Hollow"]',
+        JSON.stringify(await list0())
+    );
+    check('Sin canciones en ningún sitio, queda vacía para escribirla', songs[2] === '' && songs[5] === '');
+    check('Jikan solo para los que Anison Charts no tiene', jikanCalls <= 4, `${jikanCalls} peticiones`);
+    check('Un archivo de Anison Charts por temporada (en caché)', anisonCalls === new Set(anisonKeys).size, `${anisonCalls} peticiones`);
     const malParsed = await page.evaluate(() =>
         ['#3: "Gurenge (紅蓮華)" by LiSA (eps 1-19, 21)', 'Sin comillas by Nadie', '"Solo título"'].map(t => parseMalTheme(t))
     );
@@ -301,16 +338,18 @@ const FAKE_PICKER = () => {
     // ===== Vista =====
     await page.click('#topgTabs >> text=/^TOP 10$/');
     check(
-        'Desplegable con las canciones de MyAnimeList',
-        (await page.textContent('#topgList .topg-row:first-child .topg-songs select')).includes('OP1 · "Deep in Abyss"')
+        'Desplegable con las canciones por temporada',
+        (await page.textContent('#topgList .topg-row:first-child .topg-songs select')).includes('OP1 · "Katachi" by Riko') &&
+            (await page.$$('#topgList .topg-row:first-child .topg-songs optgroup')).length === 3
     );
-    await page.click('#topgList .topg-row:first-child >> text=+ Otras temporadas');
-    await page.waitForFunction(() => topG.rows[0].malAll && topG.rows[0].malSongs.length === 3);
     await page.selectOption('#topgList .topg-row:first-child .topg-songs select', '1');
+    check('Elegir otra canción del desplegable', (await page.evaluate(() => topG.rows[0].songText)) === '"Katachi" by Riko');
+    await page.click('#topgList .topg-row:first-child >> text=+ Canciones de MyAnimeList');
+    await page.waitForFunction(() => topG.rows[0].songsMal);
     check(
-        '«Otras temporadas» añade los openings de la secuela y se puede elegir',
-        (await page.evaluate(() => topG.rows[0].songText)) === '"Katachi" by Riko' &&
-            (await page.textContent('#topgList .topg-row:first-child .topg-songs')).includes('OP2 · "Hollow" by Reg (ep 13)')
+        '«+ Canciones de MyAnimeList» añade las que faltan sin repetir',
+        JSON.stringify(await list0()) === '["OP1 Deep in Abyss","OP1 Katachi","OP2 Hollow*","ED Hollow"]',
+        JSON.stringify(await list0())
     );
     const rowsShown = await page.$$('#topgList .topg-row');
     check('Lista por secciones con los 6 puestos', rowsShown.length === 6, `${rowsShown.length}`);
@@ -443,7 +482,7 @@ const FAKE_PICKER = () => {
         const row = topG.rows[0];
         topG.media = {};
         row.ids = [];
-        row.malSongs = null;
+        row.songsDone = false;
         await detectTopGlobal(true);
         return { ids: row.ids.slice().sort(), std: topgSummary(row).studios, cover: !!topgCoverUrl(row) };
     });

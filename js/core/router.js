@@ -226,6 +226,7 @@ function showView(viewId, params = {}) {
         renderPlantillas();
     } else if (viewId === 'topGlobalView') {
         renderTopGlobal();
+        topgFillSongs(true);
     } else if (viewId === 'gachaView') {
         initMasterDataFetch(() => initMangaDataFetch(false, () => {}));
     }

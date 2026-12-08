@@ -35,6 +35,14 @@ const TOPG_FIELDS =
     'id idMal type format episodes status season seasonYear startDate { year month } title { romaji english } synonyms coverImage { extraLarge large } studios(isMain: true) { nodes { name } } nextAiringEpisode { episode } relations { edges { relationType node { id type format title { romaji english } synonyms } } }';
 
 let topG = readStoredJSON(TOPG_KEY, null) || { file: '', year: new Date().getFullYear(), rows: [], media: {} };
+// Las listas de canciones de antes (solo MyAnimeList) se vuelven a pedir con
+// Anison Charts; la canción elegida se queda.
+topG.rows.forEach(r => {
+    if (r.malSongs !== undefined) {
+        delete r.malSongs;
+        delete r.malAll;
+    }
+});
 let topgBusy = false;
 const topgRelations = {}; // id → edges (solo en memoria: hacen falta al detectar)
 
@@ -485,9 +493,10 @@ async function topgSetRoot(i, id) {
     row.coverId = null;
     row.themes = null;
     row.theme = null;
-    if ((row.malSongs || []).some(t => t.text === row.songText)) row.songText = '';
-    row.malSongs = null;
-    row.malAll = false;
+    if ((row.songs || []).some(t => t.text === row.songText)) row.songText = '';
+    row.songs = null;
+    row.songsDone = false;
+    row.songsMal = false;
     try {
         await topgWalk([row], () => {});
     } catch (e) {
@@ -685,63 +694,181 @@ async function topgEnsureMal(ids) {
     }
 }
 
-// Openings de la serie: la primera temporada (o la primera que tenga), o
-// con all, de todas sus temporadas, películas y OVAs. Si la canción está
-// vacía, se rellena con el primero.
-async function topgLoadSongs(i, all = false, silent = false) {
-    const row = topG.rows[i];
-    if (!row || !row.root || topgNoMedia(row)) return true;
-    const { main, all: every } = topgSummary(row);
-    const entries = [...main, ...every.filter(m => !main.includes(m) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(m.f))];
+// --- Canciones de Anison Charts (un archivo por temporada, con CORS y sin
+// clave): la fuente principal, no depende de AnimeThemes ni de Jikan. ---
+const TOPG_SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+const topgAnisonCache = {}; // 'spring-2016' → JSON de la temporada ({} si no existe)
+
+// Temporada de emisión de una entrada («spring-2016»); sin temporada, por el mes.
+function topgSeasonKey(m, shift = 0) {
+    const year = m.sy || m.y;
+    if (!year) return null;
+    let idx = TOPG_SEASONS.indexOf(m.s);
+    if (idx < 0 && m.mo) idx = Math.floor((m.mo - 1) / 3);
+    if (idx < 0) return null;
+    idx += shift;
+    return `${TOPG_SEASONS[((idx % 4) + 4) % 4].toLowerCase()}-${year + Math.floor(idx / 4)}`;
+}
+
+// null si Anison Charts no responde (no se guarda: se reintenta luego).
+async function fetchAnisonSeasonFile(key) {
+    if (topgAnisonCache[key]) return topgAnisonCache[key];
+    let res;
+    try {
+        res = await fetch(`${ANISON_DATA}/${key}.json`);
+    } catch (e) {
+        return null;
+    }
+    if (res.status === 404) return (topgAnisonCache[key] = {});
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    return json ? (topgAnisonCache[key] = json) : null;
+}
+
+// ¿La fila de Anison Charts es esta entrada? Título igual (sin signos) o casi.
+function topgAnisonSame(title, m) {
+    const t = topgSquash(title);
+    const mine = [m.t, m.te].filter(Boolean);
+    if (mine.some(x => topgSquash(x) === t)) return true;
+    return mine.some(x => titleSimilarity(normTitle(x), normTitle(title)) >= 0.92);
+}
+
+// Openings de una entrada en un archivo de temporada (las películas, todos
+// sus temas: no suelen tener «opening»).
+function topgAnisonSongs(json, m) {
+    const rows = ['newAnime', 'ongoingAnime', 'specialSongs', 'movieSongs'].flatMap(k => (Array.isArray(json?.[k]) ? json[k] : []));
+    const kinds = m.f === 'MOVIE' ? ['OP', 'ED', 'IN'] : ['OP'];
+    return rows
+        .filter(r => Array.isArray(r) && r[0] && r[3] && kinds.includes(String(r[2]).toUpperCase()) && topgAnisonSame(r[0], m))
+        .map(r => {
+            const seq = parseInt(Array.isArray(r[1]) ? r[1][0] : r[1], 10) || null;
+            const song = String(r[3]).trim();
+            const artists = String(r[4] || '').trim();
+            return {
+                kind: String(r[2]).toUpperCase(),
+                n: seq,
+                song,
+                artists,
+                eps: '',
+                text: `"${song}"${artists ? ` by ${artists}` : ''}`
+            };
+        });
+}
+
+// Las entradas de la franquicia cuyas canciones interesan (en orden).
+function topgSongEntries(row) {
+    const { main, all } = topgSummary(row);
+    return [...main, ...all.filter(m => !main.includes(m) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(m.f))];
+}
+
+const topgSongKey = t => `${t.entry}|${normSong(t.song)}`;
+
+function topgAddSongs(row, list) {
+    const seen = new Set((row.songs || []).map(topgSongKey));
+    row.songs = row.songs || [];
+    list.forEach(t => {
+        if (seen.has(topgSongKey(t))) return;
+        seen.add(topgSongKey(t));
+        row.songs.push(t);
+    });
+    // Por temporada (en el orden de la franquicia) y por número de opening.
+    const order = topgSongEntries(row).map(m => m.t);
+    const pos = t => (order.indexOf(t.entry) + 1 || 999) * 1000 + (t.kind === 'OP' ? 0 : 500) + (t.n || 99);
+    row.songs.sort((x, y) => pos(x) - pos(y));
+}
+
+// Canciones de todas las temporadas, películas y OVAs desde Anison Charts.
+// false si Anison Charts no responde.
+async function topgLoadAnison(row) {
+    let ok = true;
+    const found = [];
+    for (const m of topgSongEntries(row)) {
+        // Las series largas siguen saliendo como «en emisión» la temporada siguiente (su OP2…).
+        const keys = [topgSeasonKey(m), ...(m.f.startsWith('TV') && (!m.ep || m.ep > 14) ? [topgSeasonKey(m, 1)] : [])];
+        for (const key of keys.filter(Boolean)) {
+            const json = await fetchAnisonSeasonFile(key);
+            if (json === null) {
+                ok = false;
+                continue;
+            }
+            topgAnisonSongs(json, m).forEach(t => found.push({ ...t, entry: m.t, src: 'anison' }));
+        }
+    }
+    topgAddSongs(row, found);
+    return ok;
+}
+
+// Openings de MyAnimeList (Jikan) de todas sus temporadas: un extra, una
+// petición por temporada. false si Jikan o AniList no responden.
+async function topgLoadMal(row) {
+    const entries = topgSongEntries(row);
     try {
         await topgEnsureMal(entries.map(m => m.id));
     } catch (e) {
-        if (!silent) toast('AniList no responde; prueba en un minuto.', { type: 'error' });
         return false;
     }
-    const songs = [];
+    const found = [];
     for (const m of entries) {
         if (!m.mal) continue;
         const list = await fetchMalOpenings(m.mal);
-        if (list === null) {
-            if (!silent) toast('MyAnimeList (Jikan) no responde; prueba en un minuto o escribe la canción.', { type: 'error' });
-            return false;
-        }
-        list.forEach(t => songs.push({ ...t, entry: m.t, mal: m.mal }));
-        if (!all && songs.length) break;
+        if (list === null) return false;
+        list.forEach(t => found.push({ ...t, kind: 'OP', entry: m.t, src: 'mal' }));
     }
-    row.malSongs = songs;
-    row.malAll = all || entries.filter(m => m.mal).length <= 1;
-    if (!row.songText && songs.length) row.songText = songs[0].text;
-    saveTopG();
-    if (!silent) renderTopGlobal();
+    topgAddSongs(row, found);
+    row.songsMal = true;
     return true;
 }
 
-// Rellena la canción de todos los puestos que aún no tienen la lista.
+// Lista de canciones de un puesto. withMal: añade también las de MyAnimeList
+// (si Anison Charts no tiene ninguna, se prueba sola). Si la canción está
+// vacía, se pone el primer opening.
+async function topgLoadSongs(i, withMal = false, silent = false) {
+    const row = topG.rows[i];
+    if (!row || !row.root || topgNoMedia(row)) return true;
+    const btn = document.querySelector(`#topg-songs-${i} button`);
+    if (btn && !silent) btn.textContent = 'Buscando…';
+    row.songs = row.songs || [];
+    const anisonOk = await topgLoadAnison(row);
+    let malOk = true;
+    if (withMal || (!row.songs.length && !topgJikanDown)) {
+        malOk = await topgLoadMal(row);
+        if (!malOk) topgJikanDown = !withMal;
+    }
+    row.songsDone = true;
+    if (!row.songText && row.songs.length) row.songText = row.songs[0].text;
+    saveTopG();
+    if (!silent) {
+        if (!anisonOk && !row.songs.length)
+            toast('Anison Charts no responde; prueba en un minuto o escribe la canción.', { type: 'error' });
+        else if (withMal && !malOk) toast('MyAnimeList (Jikan) no responde ahora mismo; prueba más tarde.', { type: 'error' });
+        renderTopGlobal();
+    }
+    return anisonOk;
+}
+
+// Rellena la lista de canciones de todos los puestos que aún no la tienen.
+let topgJikanDown = false; // Jikan falló en esta tanda: no se insiste en cada puesto
 async function topgFillSongs(auto = false) {
     if (topgSongsBusy) return;
-    const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topgNoMedia(topG.rows[i]) && !topG.rows[i].malSongs);
+    const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topgNoMedia(topG.rows[i]) && !topG.rows[i].songsDone);
     if (!todo.length) return;
     topgSongsBusy = true;
+    topgJikanDown = false;
     const btn = document.getElementById('btn-topg-songs');
     const quiet = () => !document.getElementById('topgList')?.contains(document.activeElement);
-    let done = 0;
+    let done = 0,
+        failed = 0;
     try {
         for (const i of todo) {
             if (btn) btn.textContent = `Rellenando canciones… ${++done}/${todo.length}`;
-            const ok = await topgLoadSongs(i, false, true);
-            if (!ok) {
-                toast('MyAnimeList (Jikan) no responde: las canciones que faltan, más tarde con «Rellenar canciones».', {
-                    type: 'error'
-                });
-                break;
-            }
+            if (!(await topgLoadSongs(i, false, true))) failed++;
             if (done % 10 === 0 && quiet()) renderTopGlobal();
         }
+        if (failed)
+            toast(`Anison Charts no respondió para ${failed} puestos: vuelve a pulsar «Rellenar canciones» luego.`, { type: 'error' });
     } finally {
         topgSongsBusy = false;
-        if (btn) btn.textContent = '🎤 Rellenar canciones (MyAnimeList)';
+        if (btn) btn.textContent = '🎤 Rellenar canciones';
         saveTopG();
         if (quiet() || !auto) renderTopGlobal();
     }
@@ -749,7 +876,16 @@ async function topgFillSongs(auto = false) {
 
 function topgPickSong(i, k) {
     const row = topG.rows[i];
-    const t = row && row.malSongs && row.malSongs[Number(k)];
+    if (!row) return;
+    if (k === '') {
+        // «Escrita a mano»: se vacía y se pone el cursor en el campo.
+        row.songText = '';
+        saveTopG();
+        renderTopGlobal();
+        document.querySelector(`#topg-song-text-${i}`)?.focus();
+        return;
+    }
+    const t = row.songs && row.songs[Number(k)];
     if (!t) return;
     row.songText = t.text;
     saveTopG();
@@ -1186,21 +1322,33 @@ function topgRowHTML(row, i) {
                   )}</select>${row.theme && row.theme.video ? ` <button type="button" class="chip-btn accent-magenta chip-btn--sm" onclick="toggleOpening(this, ${jsArg(row.theme.video)})">▶ Escuchar</button>` : ''}`
             : '<span class="ranker-help ranker-help--small">AnimeThemes no tiene openings de este anime: usa un enlace de YouTube.</span>'
         : `<button type="button" class="chip-btn accent-cyan chip-btn--sm" onclick="topgLoadThemes(${i})">🎵 Openings de AnimeThemes</button>`;
-    const songs = row.malSongs
-        ? row.malSongs.length
-            ? `<select onchange="topgPickSong(${i}, this.value)" aria-label="Canción de MyAnimeList del puesto ${row.pos}">${row.malSongs
+    const srcTag = t => (t.src === 'mal' ? ' · MAL' : '');
+    const groups = [...new Set((row.songs || []).map(t => t.entry))];
+    const malBtn = row.songsMal
+        ? ''
+        : ` <button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i}, true)">+ Canciones de MyAnimeList</button>`;
+    const songs = row.songsDone
+        ? row.songs && row.songs.length
+            ? `<select onchange="topgPickSong(${i}, this.value)" aria-label="Canción del puesto ${row.pos}">${groups
                   .map(
-                      (t, k) =>
-                          `<option value="${k}" ${t.text === row.songText ? 'selected' : ''}>${esc(t.entry)} · OP${t.n || k + 1} · ${esc(t.text)}${t.eps ? ` (${esc(t.eps)})` : ''}</option>`
+                      g =>
+                          `<optgroup label="${esc(g)}">${row.songs
+                              .map((t, k) => [t, k])
+                              .filter(([t]) => t.entry === g)
+                              .map(
+                                  ([t, k]) =>
+                                      `<option value="${k}" ${t.text === row.songText ? 'selected' : ''}>${esc(t.kind || 'OP')}${t.n || ''} · ${esc(t.text)}${t.eps ? ` (${esc(t.eps)})` : ''}${srcTag(t)}</option>`
+                              )
+                              .join('')}</optgroup>`
                   )
                   .join(
                       ''
-                  )}${row.malSongs.some(t => t.text === row.songText) ? '' : '<option value="" selected>Escrita a mano</option>'}</select>${row.malAll ? '' : ` <button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i}, true)">+ Otras temporadas</button>`}`
-            : `<span class="ranker-help ranker-help--small">MyAnimeList no tiene openings de este anime: escríbela a mano.</span>${row.malAll ? '' : ` <button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i}, true)">+ Otras temporadas</button>`}`
+                  )}<option value="" ${row.songs.some(t => t.text === row.songText) ? '' : 'selected'}>✏️ Escrita a mano</option></select>${malBtn}`
+            : `<span class="ranker-help ranker-help--small">No hay canciones de este anime en Anison Charts${row.songsMal ? ' ni en MyAnimeList' : ''}: escríbela a mano.</span>${malBtn}`
         : row.root
-          ? `<button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i})">🎤 Canciones de MyAnimeList</button>`
+          ? `<button type="button" class="chip-btn chip-btn--sm" onclick="topgLoadSongs(${i})">🎤 Buscar canciones</button>`
           : '';
-    const q = encodeURIComponent(`${row.name} opening ${row.theme && row.theme.song ? row.theme.song : ''}`.trim());
+    const q = encodeURIComponent(`${row.name} opening ${row.songText ? row.songText.replace(/"/g, '') : ''}`.trim());
     return `
         <article class="topg-row${row.status !== 'ok' ? ' topg-row--warn' : ''}">
             <div class="topg-head">
@@ -1220,9 +1368,9 @@ function topgRowHTML(row, i) {
                         </div>
                     </details>
                     <div class="topg-op">${themes}</div>
-                    <div class="topg-op topg-songs">${songs}</div>
+                    <div class="topg-op topg-songs" id="topg-songs-${i}">${songs}</div>
                     <div class="topg-fields">
-                        <label>Canción <input type="text" value="${esc(row.songText || '')}" placeholder='"Canción" by Artista' onchange="topgSetField(${i}, 'songText', this.value)"></label>
+                        <label>Canción <input type="text" id="topg-song-text-${i}" value="${esc(row.songText || '')}" placeholder='"Canción" by Artista' onchange="topgSetField(${i}, 'songText', this.value)"></label>
                         <label>Enlace de YouTube <input type="url" inputmode="url" value="${esc(row.videoLink || '')}" placeholder="Si no está en AnimeThemes" onchange="topgSetField(${i}, 'videoLink', this.value)"></label>
                         <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">🔎 Buscar en YouTube</a>
                         <label>Portada (URL) <input type="url" inputmode="url" value="${esc(row.coverOverride || '')}" placeholder="Opcional" onchange="topgSetCoverUrl(${i}, this.value)"></label>
