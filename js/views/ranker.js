@@ -1648,7 +1648,7 @@ function fallbackFolderName() {
 // Compatible con Windows PowerShell 5.1 (sin «${…}» para no chocar con JS).
 const ANIMETHEMES_WEB_PS1 = String.raw`
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$AT = @{ Build = $null; Slugs = (New-Object System.Collections.ArrayList); Seen = @{}; Map = @{}; Off = $false; Ready = $false; Rotas = 0; Errores = 0 }
+$AT = @{ Build = $null; Slugs = (New-Object System.Collections.ArrayList); Seen = @{}; Map = @{}; Off = $false; Ready = $false; Rotas = 0; Errores = 0; PorTemp = @{} }
 
 function AT-Codigo($Err) {
     try { return [int]$Err.Exception.Response.StatusCode } catch { return 0 }
@@ -1690,6 +1690,21 @@ function AT-Preparar {
 }
 
 # Devuelve 'ok', 'rota' (404: la página ya no carga) o 'error' (no respondió).
+# Animes de una temporada concreta («2017/summer»), para cuando cada puesto es de un año distinto.
+function AT-Temporada([string]$T) {
+    if ($AT.PorTemp.ContainsKey($T)) { return $AT.PorTemp[$T] }
+    $lista = New-Object System.Collections.ArrayList
+    try {
+        $h = AT-Texto ('https://animethemes.moe/year/' + $T)
+        if (-not $AT.Build -and $h -match '"buildId":"([^"]+)"') { $AT.Build = $Matches[1] }
+        foreach ($m in [regex]::Matches($h, 'href="/anime/([a-z0-9_]+)"')) {
+            if (-not $lista.Contains($m.Groups[1].Value)) { [void]$lista.Add($m.Groups[1].Value) }
+        }
+    } catch { }
+    $AT.PorTemp[$T] = $lista
+    return $lista
+}
+
 function AT-Cargar([string]$Slug) {
     if (-not $Slug) { return '' }
     if ($AT.Seen.ContainsKey($Slug)) { return $AT.Seen[$Slug] }
@@ -1734,13 +1749,15 @@ function AT-Video($Anime, [string]$Tipo, [int]$Num, [string]$Cancion) {
 }
 
 # Devuelve $true si lo ha bajado de AnimeThemes, o el motivo por el que no.
-function AT-Web([int]$Id, [string]$Tipo, [int]$Num, [string]$Cancion, [string]$Slug, [string]$Salida) {
+function AT-Web([int]$Id, [string]$Tipo, [int]$Num, [string]$Cancion, [string]$Slug, [string]$Salida, [string]$Temporada = '') {
     if (-not $Id) { return 'sin ID de AniList, no se puede buscar en AnimeThemes' }
+    if ($Temporada) { $null = AT-Temporada $Temporada }
     AT-Preparar
     if ($AT.Off) { return 'la web de AnimeThemes no responde' }
     $propia = ''
     if (-not $AT.Map.ContainsKey($Id)) { $propia = AT-Cargar $Slug }
-    foreach ($s in @($AT.Slugs)) {
+    $donde = if ($Temporada) { $AT.PorTemp[$Temporada] } else { $AT.Slugs }
+    foreach ($s in @($donde)) {
         if ($AT.Map.ContainsKey($Id)) { break }
         $null = AT-Cargar $s
     }
@@ -1782,6 +1799,20 @@ function animethemesWebSeasons() {
     return [`${info.year}/${info.season}`, `${prev.year}/${prev.season}`];
 }
 
+// .cmd: se abre con doble clic. La cabecera la lee cmd (lanza PowerShell sin
+// el bloqueo de scripts descargados) y PowerShell la toma por un comentario
+// <# … #>; después ejecuta el resto del propio archivo. El script usa
+// $env:OTAKU_SCRIPT para saber en qué carpeta está.
+const CMD_LAUNCHER = [
+    '<# : OTAKU HUB',
+    '@echo off',
+    'set "OTAKU_SCRIPT=%~f0"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ([IO.File]::ReadAllText($env:OTAKU_SCRIPT, [Text.Encoding]::UTF8))"',
+    'if errorlevel 1 pause',
+    'exit /b',
+    '#>'
+];
+
 // Motivos fijos de «faltan» (los de la web de AnimeThemes los da AT-Web).
 const MISSING_WHY = {
     ytFailed: 'yt-dlp no pudo bajar tu enlace de YouTube',
@@ -1791,9 +1822,11 @@ const MISSING_WHY = {
     shNoVideo: 'la app no tiene su vídeo de AnimeThemes (este script no busca en su web)'
 };
 
-function buildVideoScript(kind) {
-    const list = fallbackDownloadList(),
-        folder = fallbackFolderName();
+// opts (para otras vistas, como el Top global): list, folder y seasons
+// (temporadas de AnimeThemes que recorre el script de Windows).
+function buildVideoScript(kind, opts = {}) {
+    const list = opts.list || fallbackDownloadList(),
+        folder = opts.folder || fallbackFolderName();
     const needsYt = list.some(v => v.source === 'youtube');
     // yt-dlp: hasta 1080p, unido en MP4 (necesita FFmpeg, el mismo del montaje).
     const ytArgs = '--no-playlist -f "bv*[height<=1080]+ba/b[height<=1080]/b" --merge-output-format mp4';
@@ -1816,7 +1849,8 @@ function buildVideoScript(kind) {
         const webCall = v => {
             const tipo = /^ED/i.test(v.item.slug || '') || (!v.item.slug && rankerKind() === 'ED') ? 'ED' : 'OP';
             const num = (String(v.item.slug || '').match(/\d+/) || ['1'])[0];
-            return `AT-Web ${Number(v.item.anilistId)} ${q(tipo)} ${Number(num)} ${q(v.item.song || '')} ${q(animethemesSlugGuess(v.item.anime))} (Join-Path $dir ${q(v.file)})`;
+            const temp = v.item.atSeason ? ` ${q(v.item.atSeason)}` : '';
+            return `AT-Web ${Number(v.item.anilistId)} ${q(tipo)} ${Number(num)} ${q(v.item.song || '')} ${q(animethemesSlugGuess(v.item.atTitle || v.item.anime))} (Join-Path $dir ${q(v.file)})${temp}`;
         };
         // Cada puesto que falta va con su motivo («#7 Anime «canción» — motivo»).
         const falta = (v, why) => `[void]$Faltan.Add(${q(`${missingLabel(v)} — ${why}`)})`;
@@ -1854,7 +1888,12 @@ function buildVideoScript(kind) {
                       '}'
                   ]
                 : []),
-            ...(useWeb ? [`$Temporadas = @(${animethemesWebSeasons().map(q).join(', ')})`, ...ANIMETHEMES_WEB_PS1.trim().split('\n')] : []),
+            ...(useWeb
+                ? [
+                      `$Temporadas = @(${(opts.seasons || animethemesWebSeasons()).map(q).join(', ')})`,
+                      ...ANIMETHEMES_WEB_PS1.trim().split('\n')
+                  ]
+                : []),
             ...list.map(line),
             'Write-Host ""',
             'if ($Faltan.Count -gt 0) {',
@@ -1871,19 +1910,7 @@ function buildVideoScript(kind) {
             'Read-Host "Pulsa Intro para cerrar"'
         ];
         if (kind === 'ps1') return body.join('\r\n');
-        // .cmd: se abre con doble clic. La cabecera la lee cmd (lanza PowerShell
-        // sin el bloqueo de scripts descargados) y PowerShell la toma por un
-        // comentario <# … #>; después ejecuta el resto del propio archivo.
-        return [
-            '<# : OTAKU HUB',
-            '@echo off',
-            'set "OTAKU_SCRIPT=%~f0"',
-            'powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ([IO.File]::ReadAllText($env:OTAKU_SCRIPT, [Text.Encoding]::UTF8))"',
-            'if errorlevel 1 pause',
-            'exit /b',
-            '#>',
-            ...body
-        ].join('\r\n');
+        return [...CMD_LAUNCHER, ...body].join('\r\n');
     }
     const q = t => `'${String(t).replace(/'/g, "'\\''")}'`;
     const out = v => q(folder + '/' + v.file);

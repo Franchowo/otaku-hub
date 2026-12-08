@@ -900,6 +900,75 @@
                 </section>
             </div>
 
+            <div id="topGlobalView" class="view">
+                <h2>Top global</h2>
+                <p class="ranker-help">
+                    Sube el CSV de tu top de anime (Position;Title;Previous position;Change). Cada título se busca en AniList con todas sus
+                    temporadas: eliges portada y opening de cada uno, y se preparan las plantillas (la negra, con el cambio de puesto en
+                    color), los vídeos y el montaje con las cabeceras TOP 200, 150, 100, 50 y 10.
+                </p>
+                <div class="plantillas-controls">
+                    <label class="chip-btn accent-cyan plantillas-file-btn">
+                        📄 Elegir CSV
+                        <input type="file" id="topgCsv" accept=".csv,text/csv" onchange="loadTopGlobalCsv(this.files[0])" />
+                    </label>
+                </div>
+                <p class="ranker-help ranker-help--small" id="topgFile"></p>
+                <p class="ranker-help" id="topgStatus" role="status" aria-live="polite"></p>
+                <div id="topgTools" hidden>
+                    <div class="plantillas-controls">
+                        <button type="button" class="chip-btn accent-cyan" onclick="detectTopGlobal(true)">
+                            🔄 Detectar los que faltan
+                        </button>
+                        <button type="button" class="chip-btn accent-cyan" id="btn-topg-themes" onclick="topgLoadAllThemes()">
+                            🎵 Buscar openings en AnimeThemes
+                        </button>
+                    </div>
+                    <p class="ranker-help ranker-help--small" id="topgSummary"></p>
+                    <div class="topg-tabs" id="topgTabs" role="toolbar" aria-label="Secciones del top"></div>
+                    <div id="topgList" class="topg-list"></div>
+                    <section class="plantillas-montaje" aria-labelledby="topgMontajeTitulo">
+                        <h3 id="topgMontajeTitulo">🎞️ Vídeos y montaje</h3>
+                        <ol class="montaje-pasos">
+                            <li>
+                                <strong>Vídeos:</strong> descarga el script y ábrelo con doble clic. Baja de AnimeThemes lo que encuentre y
+                                te dice qué puestos faltan; pega sus enlaces de YouTube aquí arriba, vuelve a descargarlo y ejecútalo: solo
+                                baja los que faltan.
+                                <div class="ranker-final-actions">
+                                    <button type="button" class="chip-btn accent-cyan" onclick="downloadTopgVideoScript('cmd')">
+                                        🪟 Script de vídeos para Windows
+                                    </button>
+                                    <button type="button" class="chip-btn accent-cyan" onclick="downloadTopgVideoScript('sh')">
+                                        🍎 Para Mac / Linux
+                                    </button>
+                                </div>
+                            </li>
+                            <li>
+                                <strong>Montaje:</strong> pulsa «Preparar montaje» y elige la carpeta de los vídeos: se guardan las 200
+                                plantillas, las cabeceras, la intro, el outro y el script. Luego abre <code>montar-video-top.cmd</code> con
+                                doble clic (la primera vez instala FFmpeg: <code>winget install --id Gyan.FFmpeg</code>). Si quieres tus
+                                propias cabeceras, pon junto al script <code>cabecera-top200.mp4</code> (o .png),
+                                <code>cabecera-top150</code>… y se usan en vez de las de la app.
+                            </li>
+                        </ol>
+                        <div class="plantillas-controls">
+                            <label
+                                >Puestos en el vídeo
+                                <input type="number" id="topgCount" min="1" onchange="setTopgOption('count', this.value)"
+                            /></label>
+                            <label
+                                >Segundos por puesto
+                                <input type="number" id="topgSeconds" min="3" max="60" onchange="setTopgOption('seconds', this.value)"
+                            /></label>
+                            <button type="button" class="chip-btn accent-magenta" id="btn-topg-montaje" onclick="prepararTopgMontaje()">
+                                🎬 Preparar montaje
+                            </button>
+                        </div>
+                        <p class="ranker-help ranker-help--small" id="topgMontajeResumen"></p>
+                    </section>
+                </div>
+            </div>
+
             <div id="recommendationsView" class="view">
                 <h2>💡 Sistema de Recomendaciones</h2>
 
@@ -1326,6 +1395,7 @@
         <script src="js/views/ranker.js"></script>
         <script src="js/views/plantillas.js"></script>
         <script src="js/views/montaje.js"></script>
+        <script src="js/views/topglobal.js"></script>
         <script src="js/views/gacha.js"></script>
         <script src="js/views/work-sheet.js"></script>
         <script src="js/views/insights.js"></script>

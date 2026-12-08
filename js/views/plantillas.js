@@ -375,14 +375,16 @@ function plantillaCardLines(row) {
     };
 }
 
-async function drawPlantilla(canvas, row, scale = 1) {
+// opts.template: otra plantilla que la elegida aquí (el Top global usa la negra).
+// opts.badge: { kind: 'up'|'down'|'same'|'new', n, prev } en vez de TEMPORADA AÑO.
+async function drawPlantilla(canvas, row, scale = 1, opts = {}) {
     const ctx = canvas.getContext('2d');
     canvas.width = Math.round(PLANTILLA_W * scale);
     canvas.height = Math.round(PLANTILLA_H * scale);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, PLANTILLA_W, PLANTILLA_H);
     const [tpl, cover] = await Promise.all([
-        loadPlantillaImage(plantillas.template),
+        loadPlantillaImage(opts.template || plantillas.template),
         loadPlantillaCover(plantillaCoverUrl(row)),
         plantillaFontsReady()
     ]);
@@ -417,7 +419,8 @@ async function drawPlantilla(canvas, row, scale = 1) {
     if (row.song) {
         plantillaText(ctx, row.song, { x: L.song.x + 26, y: L.song.y + L.song.h / 2 + 1, maxW: L.song.w - 52, size: 24, weight: 600 });
     }
-    const season = plantillaSeasonLabel(row);
+    const season = opts.badge ? '' : plantillaSeasonLabel(row);
+    if (opts.badge) drawPlantillaBadge(ctx, opts.badge, L.season);
     if (season) {
         plantillaText(ctx, season, {
             x: L.season.x + L.season.w / 2,
@@ -435,6 +438,51 @@ async function drawPlantilla(canvas, row, scale = 1) {
     plantillaText(ctx, lines.studio, { x, y: L.card.y + 137, maxW, size: 33 });
     plantillaText(ctx, lines.episodes, { x, y: L.card.y + 186, maxW, size: 33 });
     return canvas;
+}
+
+// Cambio de puesto con su color: ▲ 5 (10) verde, ▼ 3 (2) rojo, = (10) azul, NEW! naranja.
+const PLANTILLA_BADGE_COLORS = { up: '#2ee66b', down: '#ff4040', same: '#3d9bff', new: '#ffb02e' };
+
+function drawPlantillaBadge(ctx, badge, box) {
+    const color = PLANTILLA_BADGE_COLORS[badge.kind] || '#ffffff';
+    const cx = box.x + box.w / 2,
+        cy = box.y + box.h / 2 + 2;
+    const text = badge.kind === 'new' ? 'NEW!' : badge.kind === 'same' ? `= (${badge.prev})` : `${badge.n} (${badge.prev})`;
+    const arrow = badge.kind === 'up' || badge.kind === 'down';
+    const tri = 30; // ancho del triángulo (se dibuja: la fuente no siempre trae ▲▼)
+    const gap = 14;
+    let size = 44;
+    ctx.font = plantillaFont(700, size);
+    const room = box.w - 30 - (arrow ? tri + gap : 0);
+    while (size > 18 && ctx.measureText(text).width > room) {
+        size -= 1;
+        ctx.font = plantillaFont(700, size);
+    }
+    const tw = ctx.measureText(text).width;
+    const total = tw + (arrow ? tri + gap : 0);
+    let x = cx - total / 2;
+    ctx.save();
+    ctx.fillStyle = color;
+    if (arrow) {
+        const h = tri * 0.87;
+        ctx.beginPath();
+        if (badge.kind === 'up') {
+            ctx.moveTo(x, cy + h / 2);
+            ctx.lineTo(x + tri, cy + h / 2);
+            ctx.lineTo(x + tri / 2, cy - h / 2);
+        } else {
+            ctx.moveTo(x, cy - h / 2);
+            ctx.lineTo(x + tri, cy - h / 2);
+            ctx.lineTo(x + tri / 2, cy + h / 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+        x += tri + gap;
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, cy);
+    ctx.restore();
 }
 
 function plantillaFileName(row) {
