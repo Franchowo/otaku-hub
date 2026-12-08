@@ -5,7 +5,8 @@
 // hace falta para montar el vídeo con FFmpeg en el ordenador del usuario:
 // - plantillas/NN - Anime.png (las de la sección Plantillas),
 // - intro.mp4 y outro.mp4 (assets/video),
-// - montar-video.ps1 (Windows) y montar-video.sh (Mac/Linux).
+// - MONTAR VIDEO.bat (Windows, doble clic) que lanza montar-video.ps1,
+//   y montar-video.sh (Mac/Linux).
 // El script junta: intro → puestos del último al primero (cada uno con su
 // OP/ED y su plantilla encima) → outro, con transiciones y el volumen
 // igualado. De cada vídeo coge los N segundos más intensos (suele ser el
@@ -49,7 +50,7 @@ function plantillasBaseName() {
 const MONTAJE_PS1 = String.raw`# OTAKU HUB: monta el vídeo del top con FFmpeg.
 # Este archivo va en la carpeta con los vídeos del ranking ("01 - ....webm"),
 # junto a la carpeta "plantillas", intro.mp4 y outro.mp4.
-# Clic derecho > Ejecutar con PowerShell.
+# Para lanzarlo: doble clic en "MONTAR VIDEO.bat" (en la misma carpeta).
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -276,6 +277,17 @@ function buildMontajeScript(kind, cfg = montajeConfig()) {
         .replace('__INICIOS__', entries.map(([p, s]) => `${p}) echo ${s};; `).join(''));
 }
 
+// Lanzador de doble clic para Windows: un .ps1 con doble clic se abre en el
+// Bloc de notas, y «Ejecutar con PowerShell» puede fallar por la directiva de
+// ejecución o porque el archivo viene «de Internet». El .bat lo evita todo.
+const MONTAJE_BAT = [
+    '@echo off',
+    'cd /d "%~dp0"',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0montar-video.ps1"',
+    'if errorlevel 1 pause',
+    ''
+].join('\r\n');
+
 function setMontajeOption(field, value) {
     plantillas[field] = value === '' ? '' : Number(value);
     savePlantillas();
@@ -333,6 +345,7 @@ async function prepararMontaje() {
         files.push({ name: 'intro.mp4', data: intro }, { name: 'outro.mp4', data: outro });
         // PowerShell 5 lee bien las tildes solo si el archivo lleva BOM UTF-8.
         files.push({ name: 'montar-video.ps1', data: enc.encode('﻿' + buildMontajeScript('ps1', cfg)) });
+        files.push({ name: 'MONTAR VIDEO.bat', data: enc.encode(MONTAJE_BAT) });
         files.push({ name: 'montar-video.sh', data: enc.encode(buildMontajeScript('sh', cfg)) });
         if (dir) {
             const sub = await dir.getDirectoryHandle('plantillas', { create: true });
@@ -343,12 +356,12 @@ async function prepararMontaje() {
                 await w.write(f.data);
                 await w.close();
             }
-            toast(`Montaje preparado en "${dir.name}". Ahora ejecuta montar-video.ps1 (clic derecho → Ejecutar con PowerShell).`, {
+            toast(`Montaje preparado en "${dir.name}". Ahora haz doble clic en «MONTAR VIDEO.bat».`, {
                 type: 'success'
             });
         } else {
             downloadBlob(makeZip(files), `${plantillasBaseName()} - montaje.zip`);
-            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y ejecuta montar-video.ps1.', { type: 'success' });
+            toast('Descomprime el ZIP dentro de la carpeta de los vídeos y haz doble clic en «MONTAR VIDEO.bat».', { type: 'success' });
         }
     } catch (e) {
         toast(`No se pudo preparar el montaje. ${e.message || ''}`.trim(), { type: 'error' });

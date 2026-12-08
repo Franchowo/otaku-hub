@@ -174,6 +174,7 @@ function makeVideo(file, seconds, fuerte) {
         'Guarda las plantillas en "plantillas/", la intro, el outro y los dos scripts',
         JSON.stringify(names) ===
             JSON.stringify([
+                'MONTAR VIDEO.bat',
                 'intro.mp4',
                 'montar-video.ps1',
                 'montar-video.sh',
@@ -202,6 +203,12 @@ function makeVideo(file, seconds, fuerte) {
             ps1.includes('winget install --id Gyan.FFmpeg'),
         ps1.slice(0, 400)
     );
+    const bat = Buffer.from(written['MONTAR VIDEO.bat'].b64, 'base64').toString('utf8');
+    check(
+        'Lanzador de Windows: ASCII, saltos de Windows y llama al .ps1 saltándose la directiva',
+        /^[\x00-\x7f]*$/.test(bat) && bat.includes('\r\n') && bat.includes('-ExecutionPolicy Bypass -File "%~dp0montar-video.ps1"'),
+        bat
+    );
     check(
         'Script de Mac/Linux: la misma configuración y sin restos de la plantilla',
         sh.startsWith('#!/bin/bash') &&
@@ -211,7 +218,7 @@ function makeVideo(file, seconds, fuerte) {
             !/__[A-Z]+__|%\{/.test(sh + ps1)
     );
     const toastText = await page.textContent('#toastRegion');
-    check('Avisa de dónde se guardó y qué hacer', toastText.includes('OPs Otoño 2026') && toastText.includes('montar-video.ps1'));
+    check('Avisa de dónde se guardó y qué hacer', toastText.includes('OPs Otoño 2026') && toastText.includes('MONTAR VIDEO.bat'));
     await page.screenshot({ path: `${SHOTS}/montaje-video.png`, fullPage: true });
 
     // ===== Intro y outro de la app =====
@@ -369,7 +376,7 @@ function makeVideo(file, seconds, fuerte) {
         'Sin selector de carpeta: un ZIP válido con todo (para descomprimir junto a los vídeos)',
         download.suggestedFilename() === 'OTAKU HUB - Ranking de openings - Otono 2026 - 2026-12-06 - Ranking - montaje.zip' &&
             list ===
-                'intro.mp4 | montar-video.ps1 | montar-video.sh | outro.mp4 | plantillas/01 - Anime Uno.png | plantillas/02 - Anime Dos.png | plantillas/03 - Anime Tres.png',
+                'MONTAR VIDEO.bat | intro.mp4 | montar-video.ps1 | montar-video.sh | outro.mp4 | plantillas/01 - Anime Uno.png | plantillas/02 - Anime Dos.png | plantillas/03 - Anime Tres.png',
         `${download.suggestedFilename()} · ${list}`
     );
     fs.unlinkSync(zipPath);
