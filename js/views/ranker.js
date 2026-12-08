@@ -231,7 +231,11 @@ async function resolveAnilistMedia(names, onProgress = () => {}, { season = null
     const found = {};
     names.forEach(n => {
         const own = _masterData.find(a => String(a.anime).toLowerCase() === n.toLowerCase() && a.anilistId);
-        if (own) found[n] = { id: own.anilistId, img: localStorage.getItem(`cover_id_${own.anilistId}`) };
+        if (own) {
+            // La caché de portadas guarda un «?» (data:) si no encontró nada: eso no vale.
+            const cached = localStorage.getItem(`cover_id_${own.anilistId}`);
+            found[n] = { id: own.anilistId, img: isRealCover(cached) ? cached : null };
+        }
     });
     if (season && year) {
         let pending = names.filter(n => !found[n]);
@@ -243,7 +247,8 @@ async function resolveAnilistMedia(names, onProgress = () => {}, { season = null
             Object.assign(found, matchSeasonMedia(pending, await fetchSeasonMedia(prev.season, prev.year)));
         }
     }
-    for (const variant of [n => n, titleVariant]) {
+    const arabic = n => (romanToArabic(n) !== n ? romanToArabic(n) : null);
+    for (const variant of [n => n, titleVariant, arabic]) {
         const pending = names
             .filter(n => !found[n])
             .map(n => [n, variant(n)])
@@ -264,7 +269,6 @@ async function resolveAnilistMedia(names, onProgress = () => {}, { season = null
                 const m = json?.data?.[`q${k}`]?.media?.[0];
                 if (m) found[n] = { id: m.id, img: m.coverImage?.large };
             });
-            await delay(700);
         }
     }
     return found;
@@ -290,8 +294,14 @@ function titleVariant(name) {
     return v && v !== name && normTitle(v).length >= 12 ? v : null;
 }
 
+// «II», «III»… → «2», «3»… al final del título o antes de «:», «-» o «(»
+// (AniList y Anison no siempre escriben igual las secuelas). Sin «V» ni «X»
+// sueltas: «Beyblade X» no es «Beyblade 10».
+const ROMAN = { ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', ix: '9' };
+const romanToArabic = t => String(t || '').replace(/\b(viii|vii|iii|ii|iv|vi|ix)\b(?=\s*(?:$|[:\-–(]))/gi, m => ROMAN[m.toLowerCase()]);
+
 const normTitle = t =>
-    String(t || '')
+    romanToArabic(t)
         .normalize('NFKD')
         .replace(/[̀-ͯ]/g, '')
         .toLowerCase()
@@ -339,7 +349,6 @@ async function fetchSeasonMedia(season, year) {
         if (!pg) break;
         all.push(...(pg.media || []));
         if (!pg.pageInfo?.hasNextPage) break;
-        await delay(700);
     }
     return all;
 }
@@ -379,17 +388,23 @@ function matchSeasonMedia(names, media) {
     return out;
 }
 
-// AniList corta con 429 si se le piden muchas cosas seguidas (una temporada
-// entera): en vez de perder ese bloque, espera y lo vuelve a intentar.
-async function fetchAnilistRetrying(query, vars, waits = [3000, 8000, 20000]) {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            return await fetchAnilist(query, vars);
-        } catch (e) {
-            if (attempt >= waits.length) return null;
-            await delay(e && e.message === 'RATE_LIMIT' ? waits[attempt] : 1500);
-        }
+// Petición a AniList que espera y reintenta si AniList pide una pausa
+// (429). Devuelve null si al final no hay respuesta.
+async function fetchAnilistRetrying(query, vars) {
+    try {
+        return await fetchAnilist(query, vars, { retries: 3, priority: 'high', onWait: anilistWaitNotice });
+    } catch (e) {
+        anilistFailures++;
+        return null;
     }
+}
+
+let anilistFailures = 0; // peticiones que no obtuvieron respuesta
+let anilistNoticeAt = 0;
+function anilistWaitNotice(secs) {
+    if (Date.now() - anilistNoticeAt < 20000) return; // un aviso, no uno por petición
+    anilistNoticeAt = Date.now();
+    toast(`AniList pide una pausa (límite de peticiones). Sigo en ${secs} s…`, { type: 'info' });
 }
 
 // --- Portadas que faltan ---
@@ -401,10 +416,15 @@ let coverFillFor = null; // lista de temas cuyas portadas se están pidiendo
 
 async function fillMissingCovers() {
     if (coverFillFor === state.items) return;
-    const missing = state.items.filter(i => !i.img && !i.coverTried);
+    state.items.forEach(i => {
+        if (i.img && !isRealCover(i.img)) i.img = null; // el «?» guardado como portada
+    });
+    // Sin portada tras una búsqueda que sí respondió: no insistir en 12 h.
+    const missing = state.items.filter(i => !i.img && !(i.coverTriedAt > Date.now() - 12 * 3600 * 1000));
     if (!missing.length) return;
     const items = state.items;
     coverFillFor = items;
+    const failuresBefore = anilistFailures;
     try {
         const byName = [...new Set(missing.filter(i => !i.anilistId).map(i => i.anime))];
         if (byName.length) {
@@ -436,15 +456,17 @@ async function fillMissingCovers() {
                     if (i.anilistId === m.id && !i.img) i.img = img;
                 });
             });
-            if (k + 50 < ids.length) await delay(700);
         }
     } finally {
         if (coverFillFor === items) coverFillFor = null;
     }
     if (state.items !== items) return; // se empezó otro ranking mientras tanto
-    missing.forEach(i => {
-        if (!i.img) i.coverTried = true; // no insistir en cada pantalla
-    });
+    // Si AniList no respondió (límite, sin conexión), se vuelve a intentar la próxima vez.
+    if (anilistFailures === failuresBefore) {
+        missing.forEach(i => {
+            if (!i.img) i.coverTriedAt = Date.now();
+        });
+    }
     save();
     // Se cambian solo las imágenes (sin redibujar: no se corta ningún vídeo).
     missing.forEach(i => {
@@ -1257,9 +1279,13 @@ function renderDuel() {
                 .join('')}</div>
             <div class="ranker-final-actions">
                 <button type="button" class="chip-btn accent-green" id="btn-ranker-export" onclick="exportRankerToSheets()">📤 Exportar top ${shown} a Google Sheets</button>
+                <button type="button" class="chip-btn accent-magenta" id="btn-ranker-download" onclick="downloadRankerVideos()">⬇️ Descargar vídeos</button>
                 ${
-                    rankerVideoList().length
-                        ? '<button type="button" class="chip-btn accent-magenta" id="btn-ranker-download" onclick="downloadRankerVideos()">⬇️ Descargar vídeos</button>'
+                    topIds().some(id => {
+                        const it = itemById(id);
+                        return it && !it.video && it.anilistId;
+                    })
+                        ? '<button type="button" class="chip-btn accent-cyan" id="btn-ranker-retry-videos" onclick="retryAnimeThemes()">🔄 Buscar vídeos en AnimeThemes</button>'
                         : ''
                 }
                 <button type="button" class="chip-btn accent-cyan" onclick="copyRankerResult()">📋 Copiar como texto</button>
@@ -1389,27 +1415,114 @@ function rankerFolderName() {
     return safeFileName(['Ranking de ' + themeWord(true), state.source].filter(Boolean).join(' - '));
 }
 
-// [{ pos, item, url, file }] en el orden del ranking (solo con vídeo).
+// [{ pos, item, url, file }] en el orden del ranking (solo con vídeo de AnimeThemes).
 function rankerVideoList() {
+    return rankerDownloadList().filter(v => v.source === 'animethemes');
+}
+
+// Todos los puestos del top con de dónde sale su vídeo:
+// - 'animethemes': vídeo directo (sin créditos y buena calidad);
+// - 'youtube': con yt-dlp, del enlace que hayas pegado o buscando
+//   «anime + OP/ED + canción + artista» (el primer resultado).
+function rankerDownloadList() {
     const ids = topIds();
     if (!ids.length) return [];
     const width = Math.max(2, String(ids.length).length);
     return ids
         .map((id, i) => ({ pos: i + 1, item: itemById(id) }))
-        .filter(v => v.item && v.item.video)
+        .filter(v => v.item)
         .map(v => {
-            const url = v.item.download || v.item.video;
-            const m = String(url).match(/\.(webm|mp4)(?:$|\?)/i);
-            const ext = m ? m[1].toLowerCase() : 'webm';
             const parts = [String(v.pos).padStart(width, '0'), v.item.anime, v.item.slug, v.item.song].filter(Boolean);
-            return { ...v, url, file: `${safeFileName(parts.join(' - '))}.${ext}` };
+            const base = safeFileName(parts.join(' - '));
+            if (v.item.video) {
+                const url = v.item.download || v.item.video;
+                const m = String(url).match(/\.(webm|mp4)(?:$|\?)/i);
+                return { ...v, source: 'animethemes', url, file: `${base}.${m ? m[1].toLowerCase() : 'webm'}` };
+            }
+            const link = youtubeLink(v.item.videoLink);
+            return {
+                ...v,
+                source: 'youtube',
+                url: link || `ytsearch1:${youtubeQuery(v.item)}`,
+                base,
+                file: `${base}.mp4`,
+                searched: !link
+            };
         });
 }
 
+function youtubeQuery(item) {
+    const kind = /^ED/i.test(item.slug || '') || rankerKind() === 'ED' ? 'ending' : 'opening';
+    return [item.anime, kind, item.song, item.artists].filter(Boolean).join(' ');
+}
+
+// Solo enlaces de YouTube (o youtu.be); cualquier otra cosa se ignora.
+function youtubeLink(value) {
+    const v = String(value || '').trim();
+    return /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)\S+$/i.test(v) ? v : '';
+}
+
+function setVideoLink(id, value) {
+    const item = itemById(String(id));
+    if (!item) return;
+    const v = String(value || '').trim();
+    if (v && !youtubeLink(v)) {
+        toast('Pega un enlace de YouTube (youtube.com/watch?… o youtu.be/…).', { type: 'error' });
+        return;
+    }
+    item.videoLink = v;
+    save();
+    if (rankerVideoFallback) renderDuel();
+}
+
+// AnimeThemes caído al cargar: se puede volver a buscar sin rehacer el ranking.
+async function retryAnimeThemes() {
+    const items = topIds()
+        .map(itemById)
+        .filter(i => i && !i.video && i.anilistId);
+    if (!items.length) return;
+    const btn = document.getElementById('btn-ranker-retry-videos');
+    if (btn) btn.disabled = true;
+    const kind = rankerKind();
+    let found = 0;
+    try {
+        const ids = [...new Set(items.map(i => i.anilistId))];
+        for (let k = 0; k < ids.length; k++) {
+            if (btn) btn.textContent = `Buscando en AnimeThemes… ${k + 1}/${ids.length}`;
+            const themes = await fetchThemesForAnilistId(ids[k], kind);
+            if (themes === null) {
+                toast('AnimeThemes sigue sin responder. Puedes descargarlos de YouTube con el script.', { type: 'error' });
+                break;
+            }
+            items
+                .filter(i => i.anilistId === ids[k])
+                .forEach(i => {
+                    const t = i.song ? matchTheme(themes, i.song) : themes.find(x => x.slug === i.slug);
+                    if (t && t.video) {
+                        i.video = t.video;
+                        i.download = t.download;
+                        found++;
+                    }
+                });
+            await delay(400);
+        }
+    } finally {
+        save();
+        renderDuel();
+    }
+    if (found) toast(`${found} vídeos encontrados en AnimeThemes.`, { type: 'success' });
+}
+
 async function downloadRankerVideos() {
-    const list = rankerVideoList();
-    if (!list.length) return;
-    const withoutVideo = topIds().length - list.length;
+    const all = rankerDownloadList();
+    if (!all.length) return;
+    const list = all.filter(v => v.source === 'animethemes');
+    const withoutVideo = all.length - list.length;
+    if (!list.length) {
+        return offerVideoFallback(
+            `Ninguno tiene vídeo de AnimeThemes: el navegador no puede bajarlos de YouTube, pero el script sí (con yt-dlp).`
+        );
+    }
     if (typeof window.showDirectoryPicker !== 'function') {
         return offerVideoFallback('Tu navegador no deja elegir una carpeta (hace falta Chrome o Edge de escritorio).');
     }
@@ -1458,7 +1571,7 @@ async function downloadRankerVideos() {
             btn.textContent = '⬇️ Descargar vídeos';
         }
     }
-    const extra = withoutVideo ? ` ${withoutVideo} sin vídeo (solo YouTube) no se descargan.` : '';
+    const extra = withoutVideo ? ` ${withoutVideo} sin vídeo de AnimeThemes: bájalos de YouTube con el script de abajo.` : '';
     if (failed.length) {
         toast(`${done} de ${list.length} vídeos guardados. Fallaron: ${failed.map(v => '#' + v.pos).join(', ')}.${extra}`, {
             type: 'error',
@@ -1467,10 +1580,14 @@ async function downloadRankerVideos() {
     } else {
         toast(`${done} vídeos guardados en la carpeta "${dir.name}".${extra}`, { type: 'success', duration: 8000 });
     }
+    // Los que solo están en YouTube: script con yt-dlp solo para esos, a la misma carpeta.
+    if (withoutVideo) {
+        offerVideoFallback(`Faltan ${withoutVideo} que solo están en YouTube.`, { onlyYoutube: true, folder: dir.name });
+    }
 }
 
-function offerVideoFallback(reason) {
-    rankerVideoFallback = { key: topIds().join('|'), reason };
+function offerVideoFallback(reason, { onlyYoutube = false, folder = null } = {}) {
+    rankerVideoFallback = { key: topIds().join('|'), reason, onlyYoutube, folder };
     renderDuel();
     const box = document.getElementById('ranker-video-fallback');
     if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1478,10 +1595,28 @@ function offerVideoFallback(reason) {
 
 function videoFallbackHTML() {
     if (!rankerVideoFallback || !state.result || rankerVideoFallback.key !== topIds().join('|')) return '';
-    const n = rankerVideoList().length;
+    const all = fallbackDownloadList();
+    const yt = all.filter(v => v.source === 'youtube');
+    const ytHelp = yt.length
+        ? `
+            <p class="ranker-help">
+                ${yt.length} se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code>; en Mac: <code>brew install yt-dlp</code>).
+                Se usa el primer resultado de buscar «anime + opening/ending + canción + artista»; si alguno no es el bueno, pega aquí su enlace:
+            </p>
+            <div class="ranker-links">${yt
+                .map(
+                    v => `
+                <label class="ranker-link">
+                    <span>#${v.pos} ${esc(v.item.label)}</span>
+                    <input type="url" inputmode="url" placeholder="Enlace de YouTube (opcional)" value="${esc(v.item.videoLink || '')}" onchange="setVideoLink(${jsArg(v.item.id)}, this.value)">
+                </label>`
+                )
+                .join('')}</div>`
+        : '';
     return `
         <div class="ranker-fallback" id="ranker-video-fallback" role="region" aria-label="Descargar los vídeos con un script">
-            <p><strong>${esc(rankerVideoFallback.reason)}</strong> Descárgalos con uno de estos archivos (${n} vídeos, en una carpeta "${esc(rankerFolderName())}" junto al archivo):</p>
+            <p><strong>${esc(rankerVideoFallback.reason)}</strong> Descárgalos con uno de estos archivos (${all.length} vídeos, en una carpeta "${esc(fallbackFolderName())}" junto al archivo${rankerVideoFallback.folder ? ': guárdalo donde está esa carpeta para que vayan con los demás' : ''}):</p>
+            ${ytHelp}
             <div class="ranker-final-actions">
                 <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('ps1')">🪟 Script para Windows</button>
                 <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('sh')">🍎 Script para Mac / Linux</button>
@@ -1490,16 +1625,40 @@ function videoFallbackHTML() {
             <ul class="ranker-fallback-help">
                 <li><strong>Windows:</strong> guarda el archivo en tu escritorio, clic derecho → <em>Ejecutar con PowerShell</em>.</li>
                 <li><strong>Mac / Linux:</strong> guárdalo en tu escritorio y en Terminal: <code>sh ~/Desktop/descargar-videos.sh</code></li>
-                <li><strong>Lista:</strong> un enlace por línea, para un gestor de descargas.</li>
+                <li><strong>Lista:</strong> un enlace por línea, para un gestor de descargas (las búsquedas de YouTube no se pueden bajar así).</li>
             </ul>
         </div>`;
 }
 
 // Contenido de los archivos del plan B (también lo usan las pruebas).
+// Lo que bajan los scripts: todo, o solo lo de YouTube si el resto ya se
+// guardó desde el navegador (en la carpeta elegida, para que vayan juntos).
+function fallbackDownloadList() {
+    const all = rankerDownloadList();
+    return rankerVideoFallback && rankerVideoFallback.onlyYoutube ? all.filter(v => v.source === 'youtube') : all;
+}
+
+function fallbackFolderName() {
+    return (rankerVideoFallback && rankerVideoFallback.folder && safeFileName(rankerVideoFallback.folder)) || rankerFolderName();
+}
+
 function buildVideoScript(kind) {
-    const list = rankerVideoList(),
-        folder = rankerFolderName();
-    if (kind === 'txt') return list.map(v => v.url).join('\n') + '\n';
+    const list = fallbackDownloadList(),
+        folder = fallbackFolderName();
+    const needsYt = list.some(v => v.source === 'youtube');
+    // yt-dlp: hasta 1080p, unido en MP4 (necesita FFmpeg, el mismo del montaje).
+    const ytArgs = '--no-playlist -f "bv*[height<=1080]+ba/b[height<=1080]/b" --merge-output-format mp4';
+    if (kind === 'txt') {
+        return (
+            list
+                .map(v =>
+                    v.source === 'youtube' && v.searched
+                        ? `https://www.youtube.com/results?search_query=${encodeURIComponent(youtubeQuery(v.item))}`
+                        : v.url
+                )
+                .join('\n') + '\n'
+        );
+    }
     if (kind === 'ps1') {
         const q = t => `'${String(t).replace(/'/g, "''")}'`;
         return [
@@ -1508,9 +1667,18 @@ function buildVideoScript(kind) {
             '$ProgressPreference = "SilentlyContinue"',
             `$dir = Join-Path $PSScriptRoot ${q(folder)}`,
             'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
-            ...list.map(
-                (v, i) =>
-                    `Write-Host "${i + 1}/${list.length}"; try { Invoke-WebRequest -Uri ${q(v.url)} -OutFile (Join-Path $dir ${q(v.file)}) } catch { Write-Host "Fallo: ${v.pos}" }`
+            ...(needsYt
+                ? [
+                      'if (-not (Get-Command yt-dlp -ErrorAction SilentlyContinue)) {',
+                      '    Write-Host "Falta yt-dlp para los vídeos de YouTube. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
+                      '    Write-Host "Después cierra esta ventana y vuelve a ejecutar el script."',
+                      '}'
+                  ]
+                : []),
+            ...list.map((v, i) =>
+                v.source === 'animethemes'
+                    ? `Write-Host "${i + 1}/${list.length}"; try { Invoke-WebRequest -Uri ${q(v.url)} -OutFile (Join-Path $dir ${q(v.file)}) } catch { Write-Host "Fallo: ${v.pos}" }`
+                    : `Write-Host "${i + 1}/${list.length} (YouTube)"; if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { Write-Host "Fallo: ${v.pos}" } } else { Write-Host "Sin yt-dlp: ${v.pos}" }`
             ),
             'Write-Host "Listo: $dir"',
             'Read-Host "Pulsa Intro para cerrar"'
@@ -1523,9 +1691,13 @@ function buildVideoScript(kind) {
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
             'cd "$(dirname "$0")" || exit 1',
             `mkdir -p ${q(folder)}`,
-            ...list.map(
-                (v, i) =>
-                    `echo '${i + 1}/${list.length}'; curl -L --fail -o ${q(folder + '/' + v.file)} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
+            ...(needsYt
+                ? ["command -v yt-dlp >/dev/null 2>&1 || echo 'Falta yt-dlp para los vídeos de YouTube (Mac: brew install yt-dlp ffmpeg).'"]
+                : []),
+            ...list.map((v, i) =>
+                v.source === 'animethemes'
+                    ? `echo '${i + 1}/${list.length}'; curl -L --fail -o ${q(folder + '/' + v.file)} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
+                    : `echo '${i + 1}/${list.length} (YouTube)'; yt-dlp ${ytArgs} -o ${q(folder + '/' + v.base + '.%(ext)s')} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
             ),
             `echo ${q('Listo: ' + folder)}`
         ].join('\n') + '\n'

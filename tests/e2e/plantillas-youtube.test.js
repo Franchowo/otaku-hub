@@ -101,6 +101,9 @@ async function setup(browser, { picker }) {
         r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ data }) });
     });
     await context.route(/s4\.anilist\.co/, r => r.fulfill({ status: 200, headers: cors, contentType: 'image/png', body: COVER }));
+    // Portadas a mano: una imagen que carga y otra que no.
+    await context.route(/img-ok\.example/, r => r.fulfill({ status: 200, headers: cors, contentType: 'image/png', body: COVER }));
+    await context.route(/img-rota\.example/, r => r.fulfill({ status: 404, body: '' }));
     await context.addInitScript(() => {
         try {
             localStorage.setItem('otaku_hub_access_key', 'k');
@@ -233,6 +236,48 @@ async function setup(browser, { picker }) {
     check(
         'CSV con punto y coma y sin cabecera',
         semi.length === 2 && semi[0].anime === 'Frieren' && semi[0].song === '"Yuusha" by YOASOBI' && semi[1].pos === 2
+    );
+    await context.close();
+
+    // ===== Portada a mano =====
+    ({ context, page } = await setup(browser, { picker: true }));
+    await page.setInputFiles('#plantillasCsv', { name: CSV_NAME, mimeType: 'text/csv', buffer: Buffer.from(CSV) });
+    await page.waitForFunction(() => /listas|sin datos/.test(document.getElementById('plantillasStatus').textContent), null, {
+        timeout: 15000
+    });
+    const urlInput = '#plantillasList .plantilla-item[data-index="2"] input[type="url"]';
+    await page.fill(urlInput, 'https://img-ok.example/portada.png');
+    await page.dispatchEvent(urlInput, 'change');
+    await page.waitForFunction(() => plantillas.rows[2].coverOverride === 'https://img-ok.example/portada.png');
+    check(
+        'Portada por URL: se guarda y se usa en la plantilla (aunque no hubiera datos de AniList)',
+        await page.evaluate(async () => !!(await loadPlantillaCover(plantillaCoverUrl(plantillas.rows[2]))))
+    );
+    await page.fill(urlInput, 'https://img-rota.example/x.png');
+    await page.dispatchEvent(urlInput, 'change');
+    await page
+        .waitForFunction(() => /No se pudo cargar esa imagen/.test(document.body.textContent), null, { timeout: 8000 })
+        .catch(() => {});
+    check(
+        'URL que no carga: avisa y no cambia la portada',
+        (await page.evaluate(() => document.body.textContent.includes('No se pudo cargar esa imagen'))) &&
+            (await page.evaluate(() => plantillas.rows[2].coverOverride)) === 'https://img-ok.example/portada.png',
+        await page.evaluate(() => plantillas.rows[2].coverOverride + ' | ' + document.body.textContent.includes('No se pudo cargar'))
+    );
+    await page.setInputFiles('#plantillasList .plantilla-item[data-index="0"] .plantilla-cover-upload input', {
+        name: 'portada.png',
+        mimeType: 'image/png',
+        buffer: COVER
+    });
+    await page.waitForFunction(() => String(plantillas.rows[0].coverOverride || '').startsWith('data:image/jpeg'));
+    check(
+        'Portada subida desde el ordenador: manda sobre la de AniList y se dibuja',
+        await page.evaluate(async () => !!(await loadPlantillaCover(plantillaCoverUrl(plantillas.rows[0]))))
+    );
+    await page.click('#plantillasList .plantilla-item[data-index="0"] >> text=↺ AniList');
+    check(
+        '«↺ AniList» vuelve a la portada de AniList',
+        await page.evaluate(() => !plantillas.rows[0].coverOverride && plantillaCoverUrl(plantillas.rows[0]) === plantillas.rows[0].cover)
     );
     await context.close();
 
