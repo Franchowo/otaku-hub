@@ -5505,3 +5505,148 @@ textarea {
 .montaje-pasos code {
     user-select: all;
 }
+
+/* --- Top global --- */
+.topg-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+}
+.topg-list {
+    display: grid;
+    gap: var(--space-3);
+}
+.topg-row {
+    border: 1px solid rgba(var(--fg-rgb), 0.12);
+    border-radius: 14px;
+    padding: var(--space-3);
+    background: rgba(var(--fg-rgb), 0.03);
+}
+.topg-row--warn {
+    border-color: var(--neon-yellow);
+}
+.topg-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-2);
+}
+.topg-pos {
+    font-weight: 800;
+    font-size: 1.2rem;
+    color: var(--neon-magenta);
+    min-width: 3.2em;
+}
+.topg-change {
+    font-weight: 800;
+    font-size: 0.9rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #111;
+}
+.topg-change--up {
+    color: #2ee66b;
+}
+.topg-change--down {
+    color: #ff4040;
+}
+.topg-change--same {
+    color: #3d9bff;
+}
+.topg-change--new {
+    color: #ffb02e;
+}
+.topg-flag {
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 170, 0, 0.18);
+    color: var(--text-primary, inherit);
+}
+.topg-flag--bad {
+    background: rgba(255, 0, 51, 0.2);
+}
+.topg-body {
+    display: grid;
+    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+    gap: var(--space-3);
+}
+.topg-covers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-content: flex-start;
+}
+.topg-cover {
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    width: 50px;
+    height: 72px;
+    overflow: hidden;
+}
+.topg-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.topg-cover.is-on {
+    border-color: var(--neon-cyan);
+}
+.topg-info {
+    display: grid;
+    gap: var(--space-2);
+    font-size: 0.9rem;
+    min-width: 0;
+}
+.topg-meta {
+    margin: 0;
+}
+.topg-entries,
+.topg-results {
+    display: grid;
+    gap: 4px;
+    margin: var(--space-2) 0;
+}
+.topg-entry small {
+    color: var(--text-muted);
+}
+.topg-results {
+    display: flex;
+    flex-wrap: wrap;
+}
+.topg-op select {
+    max-width: 100%;
+}
+.topg-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-2);
+    align-items: end;
+}
+.topg-fields label {
+    display: grid;
+    gap: 2px;
+}
+.topg-fields a {
+    color: var(--neon-cyan);
+}
+.topg-info > .chip-btn {
+    justify-self: start;
+}
+.topg-preview canvas {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    background: #333;
+}
+@media (max-width: 700px) {
+    .topg-body {
+        grid-template-columns: 1fr;
+    }
+}

@@ -39,6 +39,12 @@ const VIEW_META = {
         icon: '🎬',
         desc: 'Imágenes para los vídeos de tus tops de YouTube, a partir del CSV del ranking.'
     },
+    topGlobalView: {
+        slug: 'top-global',
+        label: 'Top global',
+        icon: '📈',
+        desc: 'Tu top 200 de anime del año: portadas, openings, plantillas y montaje del vídeo.'
+    },
     planificadorView: { slug: 'planificador', label: 'Planificador', icon: '📅', desc: 'Marca qué quieres ver de cada temporada.' },
     recommendationsView: {
         slug: 'recomendaciones',
@@ -55,7 +61,7 @@ const NAV_GROUPS = [
     { id: 'coleccion', label: 'Colección', icon: '📚', views: ['detailView', 'mangaLibraryView'] },
     { id: 'analisis', label: 'Análisis', icon: '📊', views: ['statsView', 'insightsView', 'timeMachineView', 'studiosView'] },
     { id: 'registrar', label: 'Registrar', icon: '＋', views: ['formView', 'mangaFormView'], primary: true },
-    { id: 'rankings', label: 'Rankings', icon: '🏆', views: ['annualRankingView', 'rankerView', 'plantillasView'] },
+    { id: 'rankings', label: 'Rankings', icon: '🏆', views: ['annualRankingView', 'rankerView', 'plantillasView', 'topGlobalView'] },
     { id: 'descubrir', label: 'Descubrir', icon: '🧭', views: ['planificadorView', 'recommendationsView', 'gachaView', 'calificadorView'] }
 ];
 
@@ -218,6 +224,8 @@ function showView(viewId, params = {}) {
         initMasterDataFetch(() => fillRankerYears());
     } else if (viewId === 'plantillasView') {
         renderPlantillas();
+    } else if (viewId === 'topGlobalView') {
+        renderTopGlobal();
     } else if (viewId === 'gachaView') {
         initMasterDataFetch(() => initMangaDataFetch(false, () => {}));
     }
