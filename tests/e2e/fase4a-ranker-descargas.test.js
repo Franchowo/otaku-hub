@@ -167,10 +167,26 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     const toastText = await page.textContent('#toastRegion');
     check(
         'Avisa de cuántos se guardaron y de los que solo están en YouTube',
-        toastText.includes('3 vídeos guardados') && toastText.includes('OPs Otoño 2026') && toastText.includes('1 sin vídeo'),
+        toastText.includes('3 vídeos guardados') &&
+            toastText.includes('OPs Otoño 2026') &&
+            toastText.includes('1 sin vídeo de AnimeThemes'),
         toastText.replace(/\s+/g, ' ').slice(0, 160)
     );
-    check('Sin plan B cuando todo va bien', !(await page.$('#ranker-video-fallback')));
+    const rest = await page.textContent('#ranker-video-fallback');
+    check(
+        'El que solo está en YouTube: script con yt-dlp solo para ese, a la misma carpeta',
+        rest.includes('Faltan 1') && rest.includes('yt-dlp') && rest.includes('"OPs Otoño 2026"')
+    );
+    const restPs1 = await page.evaluate(() => buildVideoScript('ps1'));
+    check(
+        'Ese script no vuelve a bajar los de AnimeThemes',
+        !restPs1.includes('Invoke-WebRequest') &&
+            restPs1.includes("-o (Join-Path $dir '02 - Solo YouTube - OP1 - Sin Vídeo.%(ext)s') 'ytsearch1:Solo YouTube opening Sin Vídeo'")
+    );
+    await page.evaluate(() => {
+        rankerVideoFallback = null;
+        renderDuel();
+    });
 
     // Cancelar el selector no hace nada
     await page.evaluate(() => {
@@ -217,7 +233,9 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         ps1.name === 'descargar-videos.ps1' &&
             ps1.text.charCodeAt(0) === 0xfeff &&
             ps1.text.includes("$dir = Join-Path $PSScriptRoot 'Ranking de openings - Otoño 2026'") &&
-            (ps1.text.match(/Invoke-WebRequest/g) || []).length === 3,
+            (ps1.text.match(/Invoke-WebRequest/g) || []).length === 3 &&
+            (ps1.text.match(/yt-dlp --no-playlist/g) || []).length === 1 &&
+            ps1.text.includes('winget install yt-dlp'),
         ps1.text.slice(0, 200)
     );
     check(
@@ -238,7 +256,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         'Lista de enlaces: uno por línea, en el orden del ranking',
         txt.name === 'enlaces-videos.txt' &&
             txt.text ===
-                'https://v.example/UBW-OP1-NCBD1080.webm\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
+                'https://v.example/UBW-OP1-NCBD1080.webm\nhttps://www.youtube.com/results?search_query=Solo%20YouTube%20opening%20Sin%20V%C3%ADdeo\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
         JSON.stringify(txt.text)
     );
 
@@ -246,7 +264,8 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'otaku-sh-'));
     const runnable = sh.text
         .replace(/https:\/\/v\.example\/[^']+/g, 'http://localhost:8785/index.html')
-        .replace(/curl -L --fail/g, "curl -sS --noproxy '*' -L --fail");
+        .replace(/curl -L --fail/g, "curl -sS --noproxy '*' -L --fail")
+        .replace(/^.*yt-dlp.*$/gm, ''); // sin yt-dlp aquí: solo se prueban los de AnimeThemes
     fs.writeFileSync(path.join(tmp, 'descargar-videos.sh'), runnable);
     const { execFileSync } = require('child_process');
     let shOk = false;
@@ -307,16 +326,26 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     );
     await context.close();
 
-    // ===== 5) Sin ningún vídeo: no hay botón =====
+    // ===== 5) Sin ningún vídeo de AnimeThemes: todo con yt-dlp =====
     ({ context, page } = await newPage(browser));
     await page.evaluate(() => {
         state.items.forEach(i => {
             delete i.video;
             delete i.download;
         });
+        state.items[2].videoLink = 'https://www.youtube.com/watch?v=abc123';
         renderDuel();
     });
-    check('Sin vídeos no aparece el botón de descargar', !(await page.$('#btn-ranker-download')));
+    await page.click('#btn-ranker-download');
+    await page.waitForSelector('#ranker-video-fallback');
+    const allYt = await page.evaluate(() => buildVideoScript('sh'));
+    check(
+        'Sin vídeos de AnimeThemes: el script los baja todos de YouTube (con el enlace pegado si lo hay)',
+        (allYt.match(/yt-dlp --no-playlist/g) || []).length === 4 &&
+            allYt.includes("'https://www.youtube.com/watch?v=abc123'") &&
+            (await page.$$('#ranker-video-fallback .ranker-link input')).length === 4
+    );
+    check('Rechaza enlaces que no son de YouTube', (await page.evaluate(() => youtubeLink('https://evil.example/x'))) === '');
     await context.close();
 
     console.log(results.join('\n'));

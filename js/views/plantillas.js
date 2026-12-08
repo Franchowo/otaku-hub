@@ -179,35 +179,100 @@ function setPlantillasTop(value) {
 }
 
 // --- AniList: estudio, episodios, temporada y portada ---
-async function enrichPlantillasFromAnilist() {
+// 1) Si el ranking se hizo en esta app, su ID de AniList (exacto, 50 por
+//    consulta). 2) Si no, búsqueda por nombre y, si no sale, con variantes.
+// Si AniList pide una pausa (límite de peticiones) se espera y se sigue.
+const PLANTILLA_MEDIA_FIELDS = 'id episodes season seasonYear coverImage { extraLarge large } studios(isMain: true) { nodes { name } }';
+
+// anime → ID de AniList del ranking guardado en este dispositivo.
+function rankerAnilistIds() {
+    const map = {};
+    const items = typeof state !== 'undefined' && state && Array.isArray(state.items) ? state.items : [];
+    items.forEach(i => {
+        if (i.anime && i.anilistId) map[String(i.anime).toLowerCase()] = i.anilistId;
+    });
+    return map;
+}
+
+async function plantillasAnilist(query, vars, status) {
+    try {
+        return await fetchAnilist(query, vars, {
+            retries: 3,
+            priority: 'high',
+            onWait: secs => {
+                if (status) status.textContent = `AniList pide una pausa (límite de peticiones). Sigo en ${secs} s…`;
+            }
+        });
+    } catch (e) {
+        return null;
+    }
+}
+
+let plantillasEnriching = false;
+
+async function retryPlantillasAnilist() {
+    if (plantillasEnriching) return;
+    plantillasEnriching = true;
+    renderPlantillas();
+    try {
+        await enrichPlantillasFromAnilist(true);
+    } finally {
+        plantillasEnriching = false;
+        renderPlantillas();
+    }
+}
+
+async function enrichPlantillasFromAnilist(onlyMissing = false) {
     const rows = plantillas.rows;
-    const names = [...new Set(rows.map(r => r.anime))];
+    const names = [...new Set(rows.filter(r => !onlyMissing || !r.found).map(r => r.anime))];
     const status = document.getElementById('plantillasStatus');
     const info = {};
-    for (let i = 0; i < names.length; i += 10) {
-        if (status) status.textContent = `Buscando datos en AniList… ${Math.min(i + 10, names.length)}/${names.length}`;
-        const batch = names.slice(i, i + 10);
-        const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
-        const body = batch
-            .map(
-                (_, k) =>
-                    `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { id episodes season seasonYear coverImage { extraLarge large } studios(isMain: true) { nodes { name } } } }`
-            )
-            .join(' ');
-        const vars = {};
-        batch.forEach((n, k) => {
-            vars[`s${k}`] = n;
+    if (!names.length) return;
+    // 1) Por ID (del ranking de este dispositivo).
+    const known = rankerAnilistIds();
+    const byId = names.filter(n => known[n.toLowerCase()]);
+    for (let i = 0; i < byId.length; i += 50) {
+        if (status) status.textContent = `Buscando datos en AniList… ${Math.min(i + 50, byId.length)}/${names.length}`;
+        const chunk = byId.slice(i, i + 50);
+        const json = await plantillasAnilist(
+            `query($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME) { ${PLANTILLA_MEDIA_FIELDS} } } }`,
+            { ids: chunk.map(n => known[n.toLowerCase()]) },
+            status
+        );
+        const media = json?.data?.Page?.media || [];
+        chunk.forEach(n => {
+            const m = media.find(x => x.id === known[n.toLowerCase()]);
+            if (m) info[n] = m;
         });
-        try {
-            const json = await fetchAnilist(`query(${defs}) { ${body} }`, vars);
-            batch.forEach((n, k) => {
+    }
+    // 2) Por nombre: tal cual y, si no sale, sin adornos / con «2» en vez de «II».
+    const variants = [
+        n => n,
+        n => (typeof titleVariant === 'function' ? titleVariant(n) : null),
+        n => (typeof romanToArabic === 'function' && romanToArabic(n) !== n ? romanToArabic(n) : null)
+    ];
+    for (const variant of variants) {
+        const pending = names
+            .filter(n => !info[n])
+            .map(n => [n, variant(n)])
+            .filter(([, q]) => q);
+        for (let i = 0; i < pending.length; i += 10) {
+            if (status) status.textContent = `Buscando datos en AniList… ${Object.keys(info).length}/${names.length}`;
+            const batch = pending.slice(i, i + 10);
+            const defs = batch.map((_, k) => `$s${k}: String`).join(', ');
+            const body = batch
+                .map((_, k) => `q${k}: Page(page: 1, perPage: 1) { media(search: $s${k}, type: ANIME) { ${PLANTILLA_MEDIA_FIELDS} } }`)
+                .join(' ');
+            const vars = {};
+            batch.forEach(([, q], k) => {
+                vars[`s${k}`] = q;
+            });
+            const json = await plantillasAnilist(`query(${defs}) { ${body} }`, vars, status);
+            batch.forEach(([n], k) => {
                 const m = json?.data?.[`q${k}`]?.media?.[0];
                 if (m) info[n] = m;
             });
-        } catch (e) {
-            /* sin datos para este bloque: se pueden escribir a mano */
         }
-        if (i + 10 < names.length) await new Promise(res => setTimeout(res, 700));
     }
     rows.forEach(r => {
         const m = info[r.anime];
@@ -246,12 +311,18 @@ function loadPlantillaImage(template) {
 
 // La portada se pide con CORS (y sin la caché del Service Worker, que puede
 // guardarla "opaca") para poder exportar el lienzo.
+// La que hayas puesto a mano (URL o archivo subido) manda sobre la de AniList.
+const plantillaCoverUrl = row => row.coverOverride || row.cover || '';
+
 async function loadPlantillaCover(url) {
     if (!url) return null;
     if (!(url in plantillaCovers)) {
         plantillaCovers[url] = (async () => {
             try {
-                const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'nocache=1', { mode: 'cors' });
+                // Un archivo subido (data:) se lee tal cual; a una URL se le añade
+                // «nocache» para no recibir la copia opaca del Service Worker.
+                const src = url.startsWith('data:') ? url : url + (url.includes('?') ? '&' : '?') + 'nocache=1';
+                const res = await fetch(src, { mode: 'cors' });
                 if (!res.ok) return null;
                 return await createImageBitmap(await res.blob());
             } catch (e) {
@@ -310,7 +381,11 @@ async function drawPlantilla(canvas, row, scale = 1) {
     canvas.height = Math.round(PLANTILLA_H * scale);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, PLANTILLA_W, PLANTILLA_H);
-    const [tpl, cover] = await Promise.all([loadPlantillaImage(plantillas.template), loadPlantillaCover(row.cover), plantillaFontsReady()]);
+    const [tpl, cover] = await Promise.all([
+        loadPlantillaImage(plantillas.template),
+        loadPlantillaCover(plantillaCoverUrl(row)),
+        plantillaFontsReady()
+    ]);
     ctx.drawImage(tpl, 0, 0, PLANTILLA_W, PLANTILLA_H);
     const L = PLANTILLA_LAYOUT;
 
@@ -394,6 +469,8 @@ function renderPlantillas() {
         topInput.disabled = !plantillas.rows.length;
     }
     document.getElementById('btn-plantillas-download').disabled = !plantillas.rows.length;
+    const retry = document.getElementById('btn-plantillas-retry');
+    if (retry) retry.hidden = !plantillas.rows.some(r => !r.found) || plantillasEnriching;
     const topRows = plantillasTopRows();
     document.getElementById('plantillasFile').textContent = plantillas.file
         ? `📄 ${plantillas.file}${topRows.length < plantillas.rows.length ? ` · top ${topRows.length} de ${plantillas.rows.length} puestos` : ''}`
@@ -418,6 +495,11 @@ function renderPlantillas() {
                 <label>Estudio <input type="text" value="${esc(r.studio)}" placeholder="UNKNOWN" onchange="editPlantilla(${i}, 'studio', this.value)"></label>
                 <label>Episodios <input type="text" value="${esc(r.episodes)}" placeholder="UNKNOWN" onchange="editPlantilla(${i}, 'episodes', this.value)"></label>
                 <label>Inicio del vídeo (s) <input type="text" inputmode="decimal" value="${esc(r.start || '')}" placeholder="auto" onchange="editPlantilla(${i}, 'start', this.value)"></label>
+                <div class="plantilla-cover-field">
+                    <label>Portada (URL) <input type="url" inputmode="url" value="${esc(r.coverOverride && !r.coverOverride.startsWith('data:') ? r.coverOverride : '')}" placeholder="${r.coverOverride && r.coverOverride.startsWith('data:') ? 'imagen subida' : r.cover ? 'la de AniList' : 'pega el enlace de una imagen'}" onchange="setPlantillaCover(${i}, this.value)"></label>
+                    <label class="chip-btn accent-cyan chip-btn--sm plantilla-cover-upload">📁 Subir<input type="file" accept="image/*" onchange="uploadPlantillaCover(${i}, this.files[0]); this.value = ''"></label>
+                    ${r.coverOverride ? `<button type="button" class="chip-btn chip-btn--sm" onclick="setPlantillaCover(${i}, '')" aria-label="Volver a la portada de AniList">↺ AniList</button>` : ''}
+                </div>
                 ${general ? `<label>Temporada <input type="text" value="${esc(r.seasonOverride || r.seasonLabel)}" onchange="editPlantilla(${i}, 'seasonOverride', this.value)"></label>` : ''}
                 <button type="button" class="chip-btn accent-cyan chip-btn--sm" onclick="downloadPlantilla(${i})">⬇️ PNG</button>
                 ${r.found ? '' : '<span class="plantilla-warn">Sin datos de AniList</span>'}
@@ -437,6 +519,47 @@ function editPlantilla(i, field, value) {
     savePlantillas();
     const el = document.querySelector(`#plantillasList .plantilla-item[data-index="${i}"] canvas`);
     if (el) drawPlantilla(el, row, 0.25);
+}
+
+// Portada a mano: una URL de imagen (o '' para volver a la de AniList).
+async function setPlantillaCover(i, value) {
+    const row = plantillas.rows[i];
+    if (!row) return;
+    const url = String(value || '').trim();
+    if (url && !/^https?:\/\/\S+$/i.test(url)) return toast('Pega un enlace que empiece por http:// o https://', { type: 'error' });
+    if (url && !(await loadPlantillaCover(url))) {
+        delete plantillaCovers[url]; // por si la arreglan y lo vuelves a intentar
+        return toast(
+            'No se pudo cargar esa imagen: puede que esa web no deje usarla desde otras páginas. Prueba con otro enlace o súbela con «📁 Subir».',
+            {
+                type: 'error',
+                duration: 9000
+            }
+        );
+    }
+    row.coverOverride = url;
+    savePlantillas();
+    renderPlantillas();
+}
+
+// Imagen desde tu ordenador: se reduce (como mucho 600 px de alto) para que
+// quepa en el almacenamiento del navegador; en la plantilla el marco mide 386.
+async function uploadPlantillaCover(i, file) {
+    const row = plantillas.rows[i];
+    if (!row || !file) return;
+    try {
+        const bmp = await createImageBitmap(file);
+        const k = Math.min(1, 600 / bmp.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bmp.width * k);
+        canvas.height = Math.round(bmp.height * k);
+        canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        row.coverOverride = canvas.toDataURL('image/jpeg', 0.9);
+    } catch (e) {
+        return toast('No se pudo leer esa imagen.', { type: 'error' });
+    }
+    savePlantillas();
+    renderPlantillas();
 }
 
 function setPlantillaTemplate(template) {

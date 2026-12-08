@@ -852,6 +852,17 @@
                 </div>
                 <p class="ranker-help ranker-help--small" id="plantillasFile"></p>
                 <p class="ranker-help" id="plantillasStatus" role="status" aria-live="polite"></p>
+                <p class="plantillas-retry">
+                    <button
+                        type="button"
+                        class="chip-btn accent-cyan chip-btn--sm"
+                        id="btn-plantillas-retry"
+                        hidden
+                        onclick="retryPlantillasAnilist()"
+                    >
+                        🔄 Volver a buscar en AniList los que faltan
+                    </button>
+                </p>
                 <div id="plantillasList" class="plantillas-list"></div>
                 <section id="plantillasMontaje" class="plantillas-montaje" hidden aria-labelledby="montajeTitulo">
                     <h3 id="montajeTitulo">🎞️ Vídeo del top</h3>

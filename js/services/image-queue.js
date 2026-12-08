@@ -120,7 +120,7 @@ async function processAnilistQueue() {
             });
 
             const megaQuery = `query(${queryDef.join(', ')}) { ${queryBody.join(' ')} }`;
-            const json = await fetchAnilist(megaQuery, variables);
+            const json = await fetchAnilist(megaQuery, variables, { priority: 'low' });
 
             batch.forEach((task, index) => {
                 let imgUrl = null;
@@ -206,7 +206,8 @@ async function fetchCoversById(batch) {
     const ids = [...new Set(batch.map(task => task.anilistId))];
     const json = await fetchAnilist(
         `query($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids) { id coverImage { large } } } }`,
-        { ids }
+        { ids },
+        { priority: 'low' } // las portadas de fondo, después de lo que pide el usuario
     );
     const covers = {};
     (json?.data?.Page?.media || []).forEach(m => {
