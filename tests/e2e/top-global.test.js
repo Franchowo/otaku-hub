@@ -492,6 +492,23 @@ const FAKE_PICKER = () => {
         JSON.stringify(healed)
     );
 
+    // ===== Rellenar canciones sin ficha: la pide sola y luego busca =====
+    await page.evaluate(() => {
+        const row = topG.rows[0];
+        topG.media = {};
+        row.ids = [];
+        row.songs = null;
+        row.songsDone = false;
+        row.songText = '';
+        topgFillSongs();
+    });
+    await page.waitForFunction(() => topG.rows[0].songsDone && !topgBusy && !topgSongsBusy, null, { timeout: 30000 });
+    check(
+        '«Rellenar canciones» pide antes la ficha que falta y rellena la canción',
+        (await page.evaluate(() => topG.rows[0].songText)) === '"Deep in Abyss" by Miyu Tomita, Mariya Ise',
+        await page.evaluate(() => topG.rows[0].songText)
+    );
+
     console.log(results.join('\n'));
     await browser.close();
     server.close();
