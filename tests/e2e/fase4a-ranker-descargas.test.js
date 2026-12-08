@@ -406,13 +406,23 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
                 )
             ) &&
             web.ps1.includes("AT-Web 2222 'ED' 2 'Sin Vídeo' 'solo_youtube'") &&
-            /AT-Web 1111[^\n]+\)\)\) \{ \[void\]\$Faltan\.Add\('#1 /.test(web.ps1),
+            /\$r = AT-Web 1111[^\n]+\.webm'\); if \(\$r -ne \$true\) \{ \[void\]\$Faltan\.Add\('#1 [^']+ — ' \+ \$r\) \}/.test(web.ps1),
         web.ps1
             .split('\r\n')
             .filter(l => l.includes('AT-Web '))
             .slice(0, 2)
             .join(' || ')
             .slice(0, 400)
+    );
+    check(
+        'Cada puesto que falta dice por qué (página rota por la caída de la API, no lo tiene, no tiene ese OP…)',
+        web.ps1.includes("return 'su página de AnimeThemes ya no carga (su API está caída)'") &&
+            web.ps1.includes("return 'AnimeThemes no tiene este anime'") &&
+            web.ps1.includes("return ('AnimeThemes tiene el anime, pero no este ' + $Tipo") &&
+            web.ps1.includes('if ((AT-Codigo $_) -eq 404 -or $i -ge 3) { throw }') &&
+            web.ps1.includes('páginas de AnimeThemes no cargaron porque su API está caída') &&
+            web.ps1.includes(' — sin ID de AniList, no se puede buscar en AnimeThemes') &&
+            web.sh.includes(' — la app no tiene su vídeo de AnimeThemes')
     );
     check(
         'Con el enlace de YouTube pegado a mano no se busca en AnimeThemes; el script de Mac no cambia',
