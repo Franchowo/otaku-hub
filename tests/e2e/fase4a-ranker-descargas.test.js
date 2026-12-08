@@ -174,15 +174,35 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     );
     const rest = await page.textContent('#ranker-video-fallback');
     check(
-        'El que solo está en YouTube: script con yt-dlp solo para ese, a la misma carpeta',
-        rest.includes('Faltan 1') && rest.includes('yt-dlp') && rest.includes('"OPs Otoño 2026"')
+        'El que no tiene vídeo de AnimeThemes: script solo para ese, a la misma carpeta, con sitio para su enlace',
+        rest.includes('Faltan 1') &&
+            rest.includes('"OPs Otoño 2026"') &&
+            (await page.$$('#ranker-video-fallback .ranker-link input')).length === 1
     );
     const restPs1 = await page.evaluate(() => buildVideoScript('ps1'));
     check(
-        'Ese script no vuelve a bajar los de AnimeThemes',
-        !restPs1.includes('Invoke-WebRequest') &&
-            restPs1.includes("-o (Join-Path $dir '02 - Solo YouTube - OP1 - Sin Vídeo.%(ext)s') 'ytsearch1:Solo YouTube opening Sin Vídeo'")
+        'Ese script no vuelve a bajar los de AnimeThemes ni busca en YouTube a ciegas: lo apunta en «faltan»',
+        !restPs1.includes('Invoke-WebRequest -UseBasicParsing -Uri') &&
+            !restPs1.includes('ytsearch') &&
+            restPs1.includes("if (Ya-Esta '02') { Write-Host \"   Ya está\" } else { [void]$Faltan.Add('#2 ") &&
+            restPs1.includes('Pega en la app el enlace de YouTube'),
+        restPs1
+            .split('\r\n')
+            .filter(l => l.includes("Ya-Esta '02'"))
+            .join('')
     );
+    await page.fill('#ranker-video-fallback .ranker-link input', 'https://youtu.be/xyz');
+    await page.dispatchEvent('#ranker-video-fallback .ranker-link input', 'change');
+    const linkPs1 = await page.evaluate(() => buildVideoScript('ps1'));
+    check(
+        'Con su enlace pegado, ese puesto se baja de YouTube (si aún no está en la carpeta)',
+        linkPs1.includes('if (Ya-Esta \'02\') { Write-Host "   Ya está" } else { if (Get-Command yt-dlp') &&
+            linkPs1.includes("-o (Join-Path $dir '02 - Solo YouTube - OP1 - Sin Vídeo.%(ext)s') 'https://youtu.be/xyz'") &&
+            linkPs1.includes('winget install --id yt-dlp.yt-dlp -e')
+    );
+    await page.evaluate(() => {
+        state.items.forEach(i => delete i.videoLink);
+    });
     await page.evaluate(() => {
         rankerVideoFallback = null;
         renderDuel();
@@ -227,20 +247,32 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         const file = await download.path();
         return { name: download.suggestedFilename(), text: fs.readFileSync(file, 'utf8') };
     };
-    const ps1 = await grab('Script para Windows');
+    const cmd = await grab('Script para Windows');
     check(
-        'Script de Windows: .ps1 con BOM, carpeta junto al script y un Invoke-WebRequest por vídeo',
-        ps1.name === 'descargar-videos.ps1' &&
-            ps1.text.charCodeAt(0) === 0xfeff &&
-            ps1.text.includes("$dir = Join-Path $PSScriptRoot 'Ranking de openings - Otoño 2026'") &&
-            (ps1.text.match(/Invoke-WebRequest/g) || []).length === 3 &&
-            (ps1.text.match(/yt-dlp --no-playlist/g) || []).length === 1 &&
-            ps1.text.includes('winget install --id yt-dlp.yt-dlp -e'),
-        ps1.text.slice(0, 200)
+        'Script de Windows: .cmd de doble clic que lanza PowerShell sin el bloqueo de scripts y se ejecuta a sí mismo',
+        cmd.name === 'descargar-videos.cmd' &&
+            cmd.text.startsWith(
+                '<# : OTAKU HUB\r\n@echo off\r\nset "OTAKU_SCRIPT=%~f0"\r\npowershell -NoProfile -ExecutionPolicy Bypass'
+            ) &&
+            cmd.text.includes('\r\nexit /b\r\n#>\r\n') &&
+            ![...cmd.text.slice(0, cmd.text.indexOf('#>'))].some(c => c.charCodeAt(0) > 127) &&
+            cmd.text.includes("$dir = Join-Path $base 'Ranking de openings - Otoño 2026'") &&
+            (cmd.text.match(/Invoke-WebRequest/g) || []).length === 3 &&
+            !cmd.text.includes('yt-dlp --no-playlist') &&
+            cmd.text.includes('Read-Host'),
+        cmd.text.slice(0, 200)
     );
     check(
-        "Script de Windows: comillas escapadas (JoJo's)",
-        ps1.text.includes("-OutFile (Join-Path $dir '03 - JoJo''s Bizarre Adventure - OP2 - Bloody Stream.webm')")
+        "Script de Windows: comillas escapadas (JoJo's) y salta los puestos que ya están",
+        cmd.text.includes("-OutFile (Join-Path $dir '03 - JoJo''s Bizarre Adventure - OP2 - Bloody Stream.webm')") &&
+            cmd.text.includes("if (Ya-Esta '03')")
+    );
+    const ps1 = await grab('la versión .ps1');
+    check(
+        'Versión .ps1 (por si el .cmd no se abre): con BOM y el mismo contenido',
+        ps1.name === 'descargar-videos.ps1' &&
+            ps1.text.charCodeAt(0) === 0xfeff &&
+            ps1.text.slice(1) === cmd.text.slice(cmd.text.indexOf('#>\r\n') + 4)
     );
     const sh = await grab('Script para Mac / Linux');
     check(
@@ -256,7 +288,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         'Lista de enlaces: uno por línea, en el orden del ranking',
         txt.name === 'enlaces-videos.txt' &&
             txt.text ===
-                'https://v.example/UBW-OP1-NCBD1080.webm\nhttps://www.youtube.com/results?search_query=Solo%20YouTube%20opening%20Sin%20V%C3%ADdeo\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
+                'https://v.example/UBW-OP1-NCBD1080.webm\nhttps://v.example/JoJo-OP2.webm\nhttps://v.example/Frieren-OP1.mp4?x=1\n',
         JSON.stringify(txt.text)
     );
 
@@ -268,21 +300,31 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         .replace(/^.*yt-dlp.*$/gm, ''); // sin yt-dlp aquí: solo se prueban los de AnimeThemes
     fs.writeFileSync(path.join(tmp, 'descargar-videos.sh'), runnable);
     const { execFileSync } = require('child_process');
-    let shOk = false;
-    try {
-        await new Promise((resolve, reject) => {
+    let shOk = false,
+        again = '';
+    const runSh = () =>
+        new Promise((resolve, reject) => {
             require('child_process').execFile('sh', [path.join(tmp, 'descargar-videos.sh')], (err, out) =>
                 err ? reject(err) : resolve(out)
             );
         });
+    try {
+        const first = await runSh();
         const outDir = path.join(tmp, 'Ranking de openings - Otoño 2026');
         shOk =
             fs.readdirSync(outDir).length === 3 &&
-            fs.existsSync(path.join(outDir, "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm"));
+            fs.existsSync(path.join(outDir, "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm")) &&
+            first.includes('Faltan:\n   #2 ');
+        again = await runSh();
     } catch (e) {
         results.push(`❌ sh: ${e.message}`);
     }
-    check('El script de Mac/Linux se ejecuta y crea los 3 archivos con sus nombres', shOk);
+    check('El script de Mac/Linux se ejecuta, crea los 3 archivos con sus nombres y dice cuál falta', shOk);
+    check(
+        'Al ejecutarlo otra vez no repite los que ya están',
+        (again.match(/Ya está/g) || []).length === 3 && again.includes('Faltan:\n   #2 '),
+        again.replace(/\n/g, ' / ')
+    );
     execFileSync('rm', ['-rf', tmp]);
     await context.close();
 
@@ -340,8 +382,9 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     await page.waitForSelector('#ranker-video-fallback');
     const allYt = await page.evaluate(() => buildVideoScript('sh'));
     check(
-        'Sin vídeos de AnimeThemes: el script los baja todos de YouTube (con el enlace pegado si lo hay)',
-        (allYt.match(/yt-dlp --no-playlist/g) || []).length === 4 &&
+        'Sin vídeos de AnimeThemes: solo baja de YouTube el que tiene enlace pegado; el resto, a «faltan»',
+        (allYt.match(/yt-dlp --no-playlist/g) || []).length === 1 &&
+            (allYt.match(/; else falta '#/g) || []).length === 3 &&
             allYt.includes("'https://www.youtube.com/watch?v=abc123'") &&
             (await page.$$('#ranker-video-fallback .ranker-link input')).length === 4
     );
@@ -353,7 +396,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         return { ps1: buildVideoScript('ps1'), sh: buildVideoScript('sh') };
     });
     check(
-        'Windows: lo que tiene ID de AniList se busca antes en la web de AnimeThemes (temporada y la anterior) y, si no, YouTube',
+        'Windows: lo que tiene ID de AniList se busca en la web de AnimeThemes (temporada y la anterior) y, si no, a «faltan»',
         web.ps1.includes("$Temporadas = @('2026/fall', '2026/summer')") &&
             web.ps1.includes('function AT-Web(') &&
             web.ps1.includes(
@@ -363,7 +406,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
                 )
             ) &&
             web.ps1.includes("AT-Web 2222 'ED' 2 'Sin Vídeo' 'solo_youtube'") &&
-            /AT-Web 1111[^\n]+\)\)\) \{ if \(Get-Command yt-dlp/.test(web.ps1),
+            /AT-Web 1111[^\n]+\)\)\) \{ \[void\]\$Faltan\.Add\('#1 /.test(web.ps1),
         web.ps1
             .split('\r\n')
             .filter(l => l.includes('AT-Web '))
