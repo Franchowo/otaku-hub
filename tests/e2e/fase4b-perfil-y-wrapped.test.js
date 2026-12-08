@@ -179,6 +179,15 @@ const META = {
             });
             await page.waitForSelector('#tmYearSelect option[value="2023"]', { state: 'attached' });
             await page.selectOption('#tmYearSelect', '2023');
+            // Se apuntan los avisos: un aviso informativo dura 3,5 s y podría irse antes de mirarlo.
+            await page.evaluate(() => {
+                window.__toasts = [];
+                const original = window.toast;
+                window.toast = (message, opts) => {
+                    window.__toasts.push(String(message));
+                    return original(message, opts);
+                };
+            });
             await page.click('#btnWrapped');
             await page.waitForSelector('.wrapped-preview', { timeout: 10000 });
             check(
@@ -198,7 +207,7 @@ const META = {
             );
             check(
                 'Wrapped: si las portadas no se descargan, avisa (y dibuja huecos)',
-                (await page.textContent('#toastRegion')).includes('no se pudieron descargar')
+                await page.evaluate(() => window.__toasts.some(t => t.includes('no se pudieron descargar')))
             );
             await page.keyboard.press('Escape');
             check('Escape cierra la vista previa', !(await page.$('.wrapped-overlay')));

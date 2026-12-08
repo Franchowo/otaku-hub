@@ -28,7 +28,8 @@ async function wrappedCoverUrls(animes) {
         try {
             const json = await fetchAnilist(
                 `query($ids: [Int]) { Page(page: 1, perPage: 10) { media(id_in: $ids, type: ANIME) { id coverImage { extraLarge large } } } }`,
-                { ids }
+                { ids },
+                { priority: 'high' } // lo ha pedido el usuario: antes que las portadas de fondo
             );
             (json?.data?.Page?.media || []).forEach(m => {
                 byId[m.id] = m.coverImage?.extraLarge || m.coverImage?.large;
