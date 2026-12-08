@@ -1600,8 +1600,9 @@ function videoFallbackHTML() {
     const ytHelp = yt.length
         ? `
             <p class="ranker-help">
-                ${yt.length} se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code>; en Mac: <code>brew install yt-dlp</code>).
-                Se usa el primer resultado de buscar «anime + opening/ending + canción + artista»; si alguno no es el bueno, pega aquí su enlace:
+                El <strong>script de Windows</strong> busca primero estos ${yt.length} en la web de AnimeThemes (que sigue funcionando aunque su API no responda): vídeo limpio y en buena calidad.
+                Los que no encuentre, y los del script de Mac, se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code>; en Mac: <code>brew install yt-dlp</code>),
+                con el primer resultado de buscar «anime + opening/ending + canción + artista». Si quieres un vídeo concreto de YouTube, pega aquí su enlace (entonces no se busca en AnimeThemes):
             </p>
             <div class="ranker-links">${yt
                 .map(
@@ -1642,6 +1643,125 @@ function fallbackFolderName() {
     return (rankerVideoFallback && rankerVideoFallback.folder && safeFileName(rankerVideoFallback.folder)) || rankerFolderName();
 }
 
+// --- Script de Windows: AnimeThemes por su web cuando la API no responde ---
+// La web (animethemes.moe) lleva en cada página de anime un bloque de datos
+// con el ID de AniList, los temas, sus canciones y los archivos de vídeo; los
+// mismos datos, más ligeros, están en /_next/data/<build>/anime/<slug>.json.
+// El navegador no puede leerla (no permite CORS), así que lo hace el script
+// en el ordenador: prueba el slug deducido del título y, si no, recorre los
+// animes de la temporada del ranking (y la anterior) hasta dar con el ID.
+// Elige el vídeo sin texto encima, sin créditos y de más resolución, y lo baja
+// de v.animethemes.moe. Si no lo encuentra, se usa YouTube (yt-dlp).
+// Compatible con Windows PowerShell 5.1 (sin «${…}» para no chocar con JS).
+const ANIMETHEMES_WEB_PS1 = String.raw`
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$AT = @{ Build = $null; Slugs = (New-Object System.Collections.ArrayList); Seen = @{}; Map = @{}; Off = $false; Ready = $false }
+
+function AT-Texto([string]$Url) {
+    # Se decodifica a mano en UTF-8: PowerShell 5.1 no siempre lo hace (tildes, japonés).
+    $r = Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 30
+    return [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
+}
+
+function AT-Preparar {
+    if ($AT.Ready) { return }
+    $AT.Ready = $true
+    Write-Host 'Buscando los vídeos en la web de AnimeThemes...'
+    foreach ($t in $Temporadas) {
+        try { $h = AT-Texto ('https://animethemes.moe/year/' + $t) } catch { continue }
+        if (-not $AT.Build -and $h -match '"buildId":"([^"]+)"') { $AT.Build = $Matches[1] }
+        foreach ($m in [regex]::Matches($h, 'href="/anime/([a-z0-9_]+)"')) {
+            $slug = $m.Groups[1].Value
+            if (-not $AT.Slugs.Contains($slug)) { [void]$AT.Slugs.Add($slug) }
+        }
+    }
+    if (-not $AT.Build) {
+        try { if ((AT-Texto 'https://animethemes.moe/') -match '"buildId":"([^"]+)"') { $AT.Build = $Matches[1] } } catch { }
+    }
+    if (-not $AT.Build) {
+        $AT.Off = $true
+        Write-Host 'La web de AnimeThemes no responde: se usará YouTube.'
+    }
+}
+
+function AT-Cargar([string]$Slug) {
+    if (-not $Slug -or $AT.Seen.ContainsKey($Slug)) { return }
+    $AT.Seen[$Slug] = $true
+    try { $j = (AT-Texto ('https://animethemes.moe/_next/data/' + $AT.Build + '/anime/' + $Slug + '.json')) | ConvertFrom-Json } catch { return }
+    $a = $j.pageProps.anime
+    if (-not $a) { return }
+    foreach ($r in @($a.resourcesV2)) {
+        if ($r.site -eq 'ANILIST' -and ([string]$r.link) -match '/anime/(\d+)') { $AT.Map[[int]$Matches[1]] = $a }
+    }
+}
+
+function AT-Norm([string]$Texto) { return (([string]$Texto).ToLowerInvariant() -replace '[^a-z0-9]', '') }
+
+function AT-Video($Anime, [string]$Tipo, [int]$Num, [string]$Cancion) {
+    $temas = @($Anime.themes | Where-Object { $_.type -eq $Tipo })
+    $elegidos = @()
+    if ($Cancion) {
+        $c = AT-Norm $Cancion
+        $elegidos = @($temas | Where-Object {
+            $t = $_.song.title
+            if ($t -and $t -isnot [string]) { $t = $t.romaji }
+            (AT-Norm $t) -eq $c
+        })
+    }
+    if ($elegidos.Count -eq 0) { $elegidos = @($temas | Where-Object { ($_.sequence -as [int]) -eq $Num -or ((-not $_.sequence) -and $Num -eq 1) }) }
+    if ($elegidos.Count -eq 0 -and $temas.Count -eq 1) { $elegidos = $temas }
+    if ($elegidos.Count -eq 0) { return $null }
+    $videos = @()
+    foreach ($e in @($elegidos[0].entries)) {
+        foreach ($v in @($e.videos.nodes)) { if (([string]$v.basename) -like '*.webm') { $videos += $v } }
+    }
+    if ($videos.Count -eq 0) { return $null }
+    return $videos | Sort-Object @{ Expression = { if ($_.overlap -eq 'NONE') { 0 } else { 1 } } }, @{ Expression = { if ($_.nc) { 0 } else { 1 } } }, @{ Expression = { [int]$_.resolution }; Descending = $true } | Select-Object -First 1
+}
+
+# Devuelve $true si lo ha bajado de AnimeThemes.
+function AT-Web([int]$Id, [string]$Tipo, [int]$Num, [string]$Cancion, [string]$Slug, [string]$Salida) {
+    if (-not $Id) { return $false }
+    AT-Preparar
+    if ($AT.Off) { return $false }
+    if (-not $AT.Map.ContainsKey($Id)) { AT-Cargar $Slug }
+    foreach ($s in @($AT.Slugs)) {
+        if ($AT.Map.ContainsKey($Id)) { break }
+        AT-Cargar $s
+    }
+    if (-not $AT.Map.ContainsKey($Id)) { return $false }
+    $v = AT-Video $AT.Map[$Id] $Tipo $Num $Cancion
+    if (-not $v) { return $false }
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri ('https://v.animethemes.moe/' + $v.basename) -OutFile $Salida -TimeoutSec 900
+        Write-Host ('   AnimeThemes: ' + $v.basename)
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $Salida -ErrorAction SilentlyContinue
+        return $false
+    }
+}
+`;
+
+// Slug de AnimeThemes deducido del título: «3-nen Z-gumi Ginpachi-sensei» → «3nen_zgumi_ginpachisensei».
+function animethemesSlugGuess(title) {
+    return String(title || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9 ]/g, '')
+        .trim()
+        .replace(/\s+/g, '_');
+}
+
+// Temporadas que recorre el script («2025/fall» y la anterior).
+function animethemesWebSeasons() {
+    const info = rankerSeasonInfo();
+    if (!info) return [];
+    const prev = previousSeason(info.season, info.year);
+    return [`${info.year}/${info.season}`, `${prev.year}/${prev.season}`];
+}
+
 function buildVideoScript(kind) {
     const list = fallbackDownloadList(),
         folder = fallbackFolderName();
@@ -1661,6 +1781,16 @@ function buildVideoScript(kind) {
     }
     if (kind === 'ps1') {
         const q = t => `'${String(t).replace(/'/g, "''")}'`;
+        // Solo con ID de AniList y sin enlace de YouTube elegido a mano.
+        const viaWeb = v => v.source === 'youtube' && v.searched && v.item.anilistId;
+        const useWeb = list.some(viaWeb);
+        const webCall = v => {
+            const tipo = /^ED/i.test(v.item.slug || '') || (!v.item.slug && rankerKind() === 'ED') ? 'ED' : 'OP';
+            const num = (String(v.item.slug || '').match(/\d+/) || ['1'])[0];
+            return `AT-Web ${Number(v.item.anilistId)} ${q(tipo)} ${Number(num)} ${q(v.item.song || '')} ${q(animethemesSlugGuess(v.item.anime))} (Join-Path $dir ${q(v.base + '.webm')})`;
+        };
+        const ytCmd = (v, i) =>
+            `if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { Write-Host "   YouTube"; yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { Write-Host "Fallo: ${v.pos}" } } else { Write-Host "Sin yt-dlp: ${v.pos}" }`;
         return [
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
             '$ErrorActionPreference = "Continue"',
@@ -1670,15 +1800,18 @@ function buildVideoScript(kind) {
             ...(needsYt
                 ? [
                       'if (-not (Get-Command yt-dlp -ErrorAction SilentlyContinue)) {',
-                      '    Write-Host "Falta yt-dlp para los vídeos de YouTube. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
+                      '    Write-Host "Falta yt-dlp para los vídeos que no estén en AnimeThemes. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
                       '    Write-Host "Después cierra esta ventana y vuelve a ejecutar el script."',
                       '}'
                   ]
                 : []),
+            ...(useWeb ? [`$Temporadas = @(${animethemesWebSeasons().map(q).join(', ')})`, ...ANIMETHEMES_WEB_PS1.trim().split('\n')] : []),
             ...list.map((v, i) =>
                 v.source === 'animethemes'
                     ? `Write-Host "${i + 1}/${list.length}"; try { Invoke-WebRequest -Uri ${q(v.url)} -OutFile (Join-Path $dir ${q(v.file)}) } catch { Write-Host "Fallo: ${v.pos}" }`
-                    : `Write-Host "${i + 1}/${list.length} (YouTube)"; if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { Write-Host "Fallo: ${v.pos}" } } else { Write-Host "Sin yt-dlp: ${v.pos}" }`
+                    : viaWeb(v)
+                      ? `Write-Host "${i + 1}/${list.length}"; if (-not (${webCall(v)})) { ${ytCmd(v, i)} }`
+                      : `Write-Host "${i + 1}/${list.length} (YouTube)"; ${ytCmd(v, i)}`
             ),
             'Write-Host "Listo: $dir"',
             'Read-Host "Pulsa Intro para cerrar"'
