@@ -235,7 +235,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
             ps1.text.includes("$dir = Join-Path $PSScriptRoot 'Ranking de openings - Otoño 2026'") &&
             (ps1.text.match(/Invoke-WebRequest/g) || []).length === 3 &&
             (ps1.text.match(/yt-dlp --no-playlist/g) || []).length === 1 &&
-            ps1.text.includes('winget install yt-dlp'),
+            ps1.text.includes('winget install --id yt-dlp.yt-dlp -e'),
         ps1.text.slice(0, 200)
     );
     check(

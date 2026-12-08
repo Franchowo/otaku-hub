@@ -1600,7 +1600,7 @@ function videoFallbackHTML() {
     const ytHelp = yt.length
         ? `
             <p class="ranker-help">
-                ${yt.length} se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install yt-dlp</code>; en Mac: <code>brew install yt-dlp</code>).
+                ${yt.length} se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code>; en Mac: <code>brew install yt-dlp</code>).
                 Se usa el primer resultado de buscar «anime + opening/ending + canción + artista»; si alguno no es el bueno, pega aquí su enlace:
             </p>
             <div class="ranker-links">${yt
@@ -1670,7 +1670,7 @@ function buildVideoScript(kind) {
             ...(needsYt
                 ? [
                       'if (-not (Get-Command yt-dlp -ErrorAction SilentlyContinue)) {',
-                      '    Write-Host "Falta yt-dlp para los vídeos de YouTube. Instálalo con:  winget install yt-dlp  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
+                      '    Write-Host "Falta yt-dlp para los vídeos de YouTube. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
                       '    Write-Host "Después cierra esta ventana y vuelve a ejecutar el script."',
                       '}'
                   ]
