@@ -222,31 +222,36 @@ function topgPick(name, list) {
 
 async function topgGql(query, variables, status) {
     const json = await fetchAnilist(query, variables, {
-        retries: 3,
+        retries: 5,
         priority: 'high',
         onWait: secs => status(`AniList pide esperar (~${secs} s)…`)
     });
     return json && json.data;
 }
 
-// Busca los títulos de 10 en 10 (cada petición, 10 búsquedas).
+// Busca los títulos de 10 en 10 (cada petición, 10 búsquedas). Cada nombre
+// puede ser un texto o { q, y } (búsqueda limitada a ese año).
 async function topgSearchBatch(names, status, year = null) {
-    const y = year ? ', seasonYear: $y' : '';
-    const q = `query (${names.map((_, k) => `$s${k}: String`).join(', ')}${year ? ', $y: Int' : ''}) { ${names
+    const items = names.map(n => (typeof n === 'object' && n ? n : { q: n, y: year }));
+    const q = `query (${items.map((it, k) => `$s${k}: String${it.y ? `, $y${k}: Int` : ''}`).join(', ')}) { ${items
         .map(
-            (_, k) =>
-                `a${k}: Page(perPage: 8) { media(search: $s${k}${y}, type: ANIME, sort: SEARCH_MATCH) { id format popularity seasonYear startDate { year } title { romaji english } synonyms } }`
+            (it, k) =>
+                `a${k}: Page(perPage: 8) { media(search: $s${k}${it.y ? `, seasonYear: $y${k}` : ''}, type: ANIME, sort: SEARCH_MATCH) { id format popularity seasonYear startDate { year } title { romaji english } synonyms } }`
         )
         .join(' ')} }`;
     const vars = {};
-    names.forEach((n, k) => (vars['s' + k] = n));
-    if (year) vars.y = year;
+    items.forEach((it, k) => {
+        vars['s' + k] = it.q;
+        if (it.y) vars['y' + k] = it.y;
+    });
     const data = await topgGql(q, vars, status);
-    return names.map((_, k) => (data && data['a' + k] ? data['a' + k].media : []));
+    return items.map((_, k) => (data && data['a' + k] ? data['a' + k].media : []));
 }
 
-// Si no hay nada parecido: variantes (sin paréntesis, primeras palabras, la palabra más larga…).
-async function topgSearchFallback(name, status) {
+// Variantes para lo que no sale a la primera (sin paréntesis, primeras
+// palabras, la palabra más larga…). Con año en el nombre («(2017)»), primero
+// solo en ese año.
+function topgVariants(name) {
     const words = String(name)
         .normalize('NFKD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -255,7 +260,7 @@ async function topgSearchFallback(name, status) {
         .trim()
         .split(/\s+/)
         .filter(Boolean);
-    if (!words.length) return null;
+    if (!words.length) return [];
     const longest = [...words].sort((a, b) => b.length - a.length)[0];
     const tries = [
         ...new Set([
@@ -266,16 +271,35 @@ async function topgSearchFallback(name, status) {
             words[0].slice(0, Math.max(4, Math.ceil(words[0].length / 2)))
         ])
     ];
-    // Con año en el nombre («(2017)»), primero se busca solo en ese año.
     const year = topgHint(name).year;
-    for (const y of year ? [year, null] : [null]) {
-        for (const t of tries) {
-            const [list] = await topgSearchBatch([t], status, y);
-            const pick = topgPick(name, list);
-            if (pick && pick.sure) return pick;
+    return (year ? [year, null] : [null]).flatMap(y => tries.map(q => ({ q, y })));
+}
+
+// Prueba las variantes de todos los dudosos a la vez, de 10 en 10 por
+// petición (antes, una petición por variante y anime: más de una hora con
+// el límite de AniList). onFound(fila) avisa de cada uno que aparece.
+async function topgSearchFallbacks(rows, status, onFound) {
+    const left = rows.map(r => ({ r, tries: topgVariants(r.name) })).filter(x => x.tries.length);
+    for (let step = 0; left.length; step++) {
+        const turn = left.filter(x => x.tries.length > step);
+        if (!turn.length) break;
+        for (let i = 0; i < turn.length; i += 10) {
+            const part = turn.slice(i, i + 10);
+            status(`Probando otras búsquedas… (intento ${step + 1}, ${Math.min(i + 10, turn.length)}/${turn.length})`);
+            const results = await topgSearchBatch(
+                part.map(x => x.tries[step]),
+                status
+            );
+            for (let k = 0; k < part.length; k++) {
+                const pick = topgPick(part[k].r.name, results[k]);
+                if (!pick || !pick.sure) continue;
+                part[k].r.root = pick.media.id;
+                part[k].r.status = 'ok';
+                left.splice(left.indexOf(part[k]), 1);
+                await onFound(part[k].r);
+            }
         }
     }
-    return null;
 }
 
 async function topgFetchMedia(ids, status) {
@@ -307,7 +331,7 @@ async function topgWalk(rows, status) {
     let frontier = rows.map(r => [r, r.root]);
     rows.forEach(r => (r.ids = [r.root]));
     for (let level = 0; level < 15 && frontier.length; level++) {
-        const missing = [...new Set(frontier.map(([, id]) => id))].filter(id => !topgRelations[id]);
+        const missing = [...new Set(frontier.map(([, id]) => id))].filter(id => !topgRelations[id] || !topG.media[id]);
         if (missing.length) await topgFetchMedia(missing, status);
         const next = [],
             leaves = [];
@@ -357,19 +381,36 @@ function topgSplitShared(changed) {
     });
 }
 
+// ¿Le falta la ficha? (tiene anime, pero no se llegaron a pedir sus
+// temporadas: p. ej. AniList cortó a mitad de la detección).
+const topgNoMedia = r => !!r.root && (!topG.media[r.root] || !(r.ids || []).length);
+
 async function detectTopGlobal(onlyPending = true) {
     if (topgBusy) return;
-    const rows = topG.rows.filter(r => !onlyPending || r.status === 'pending' || !r.root);
-    if (!rows.length) return;
+    const search = topG.rows.filter(r => !onlyPending || r.status === 'pending' || !r.root);
+    const walkOnly = topG.rows.filter(r => !search.includes(r) && topgNoMedia(r));
+    if (!search.length && !walkOnly.length) return;
     topgBusy = true;
     const status = msg => {
         const el = document.getElementById('topgStatus');
         if (el) el.textContent = msg;
     };
+    // Las fichas se piden según se encuentran (y se guarda y se pinta), así
+    // lo hecho no se pierde aunque AniList corte después.
+    const walk = async rows => {
+        if (!rows.length) return;
+        await topgWalk(rows, status);
+        saveTopG();
+        renderTopGlobal();
+    };
     try {
-        for (let i = 0; i < rows.length; i += 10) {
-            status(`Buscando en AniList… ${Math.min(i + 10, rows.length)}/${rows.length}`);
-            const part = rows.slice(i, i + 10);
+        if (walkOnly.length) {
+            status(`Pidiendo las fichas que faltan (${walkOnly.length})…`);
+            await walk(walkOnly);
+        }
+        for (let i = 0; i < search.length; i += 10) {
+            status(`Buscando en AniList… ${Math.min(i + 10, search.length)}/${search.length}`);
+            const part = search.slice(i, i + 10);
             const results = await topgSearchBatch(
                 part.map(r => r.name),
                 status
@@ -380,17 +421,24 @@ async function detectTopGlobal(onlyPending = true) {
                 r.status = pick ? (pick.sure ? 'ok' : 'doubt') : 'notfound';
             });
         }
-        for (const r of rows.filter(x => x.status !== 'ok')) {
-            status(`Probando otras búsquedas para «${r.name}»…`);
-            const pick = await topgSearchFallback(r.name, status);
-            if (pick) {
-                r.root = pick.media.id;
-                r.status = 'ok';
-            }
-        }
-        const found = rows.filter(r => r.root);
-        await topgWalk(found, status);
         saveTopG();
+        status('Recorriendo temporadas y películas…');
+        await walk(search.filter(r => r.status === 'ok'));
+        let found = [];
+        await topgSearchFallbacks(
+            search.filter(r => r.status !== 'ok'),
+            status,
+            async r => {
+                found.push(r);
+                if (found.length >= 10) {
+                    const now = found;
+                    found = [];
+                    await walk(now);
+                }
+            }
+        );
+        // Los que siguen dudosos se quedan con su mejor candidato (para revisar).
+        await walk([...found, ...search.filter(r => r.root && r.status !== 'ok')]);
         const bad = topG.rows.filter(r => r.status !== 'ok').length;
         status(
             bad
@@ -399,7 +447,7 @@ async function detectTopGlobal(onlyPending = true) {
         );
     } catch (e) {
         saveTopG();
-        status(`AniList no responde (${e.message}). Vuelve a intentarlo en un minuto con «Detectar los que faltan».`);
+        status(`AniList no responde (${e.message}). Vuelve a intentarlo en un minuto con «Detectar los que faltan»: sigue donde se quedó.`);
     } finally {
         topgBusy = false;
         renderTopGlobal();
@@ -513,7 +561,7 @@ function topgCoverUrl(row) {
 // --- Opening: AnimeThemes (de todas sus temporadas) o YouTube ---
 async function topgLoadThemes(i, silent = false) {
     const row = topG.rows[i];
-    if (!row || !row.root) return true;
+    if (!row || !row.root || topgNoMedia(row)) return true;
     const { main, all } = topgSummary(row);
     const entries = [...main, ...all.filter(m => !main.includes(m) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(m.f))];
     const themes = [];
@@ -642,7 +690,7 @@ async function topgEnsureMal(ids) {
 // vacía, se rellena con el primero.
 async function topgLoadSongs(i, all = false, silent = false) {
     const row = topG.rows[i];
-    if (!row || !row.root) return true;
+    if (!row || !row.root || topgNoMedia(row)) return true;
     const { main, all: every } = topgSummary(row);
     const entries = [...main, ...every.filter(m => !main.includes(m) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(m.f))];
     try {
@@ -673,7 +721,7 @@ async function topgLoadSongs(i, all = false, silent = false) {
 // Rellena la canción de todos los puestos que aún no tienen la lista.
 async function topgFillSongs(auto = false) {
     if (topgSongsBusy) return;
-    const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topG.rows[i].malSongs);
+    const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topgNoMedia(topG.rows[i]) && !topG.rows[i].malSongs);
     if (!todo.length) return;
     topgSongsBusy = true;
     const btn = document.getElementById('btn-topg-songs');

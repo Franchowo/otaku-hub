@@ -76,9 +76,11 @@ async function fetchAnilist(query, variables = {}, { retries = 0, priority = 'no
         } catch (e) {
             // Un 429 de AniList a veces llega sin cabeceras CORS y el navegador
             // lo da como error de red: con reintentos, se espera un poco.
+            // Pausa TODA la cola (como un 429): si cada petición siguiera
+            // probando por su cuenta, el bloqueo de AniList se alargaría.
             if (attempt >= retries) throw new Error('NETWORK');
-            if (onWait) onWait(15);
-            await anilistSleep(15000);
+            anilistPausedUntil = Math.max(anilistPausedUntil, Date.now() + (attempt ? ANILIST_PAUSE_MS : 15000));
+            if (onWait) onWait(Math.ceil((anilistPausedUntil - Date.now()) / 1000));
             continue;
         }
         if (response.status === 429) {

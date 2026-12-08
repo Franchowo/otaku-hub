@@ -438,6 +438,21 @@ const FAKE_PICKER = () => {
         names.join(' | ')
     );
 
+    // ===== AniList cortó a mitad: anime elegido pero sin ficha =====
+    const healed = await page.evaluate(async () => {
+        const row = topG.rows[0];
+        topG.media = {};
+        row.ids = [];
+        row.malSongs = null;
+        await detectTopGlobal(true);
+        return { ids: row.ids.slice().sort(), std: topgSummary(row).studios, cover: !!topgCoverUrl(row) };
+    });
+    check(
+        '«Detectar los que faltan» pide las fichas que se quedaron sin pedir',
+        JSON.stringify(healed.ids) === '[101,102,103]' && healed.std !== '' && healed.cover,
+        JSON.stringify(healed)
+    );
+
     console.log(results.join('\n'));
     await browser.close();
     server.close();
