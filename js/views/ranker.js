@@ -1421,9 +1421,11 @@ function rankerVideoList() {
 }
 
 // Todos los puestos del top con de dónde sale su vídeo:
-// - 'animethemes': vídeo directo (sin créditos y buena calidad);
-// - 'youtube': con yt-dlp, del enlace que hayas pegado o buscando
-//   «anime + OP/ED + canción + artista» (el primer resultado).
+// - 'youtube': el enlace de YouTube que hayas pegado para ese puesto (yt-dlp);
+// - 'animethemes': vídeo directo de su API (sin créditos y buena calidad);
+// - 'buscar': ni lo uno ni lo otro; el script de Windows lo busca en la web
+//   de AnimeThemes y, si no está, lo lista para que pegues su enlace.
+// Ya no se busca en YouTube a ciegas: el primer resultado a menudo no era el bueno.
 function rankerDownloadList() {
     const ids = topIds();
     if (!ids.length) return [];
@@ -1434,20 +1436,15 @@ function rankerDownloadList() {
         .map(v => {
             const parts = [String(v.pos).padStart(width, '0'), v.item.anime, v.item.slug, v.item.song].filter(Boolean);
             const base = safeFileName(parts.join(' - '));
+            const prefix = String(v.pos).padStart(width, '0');
+            const link = youtubeLink(v.item.videoLink);
+            if (link) return { ...v, source: 'youtube', url: link, base, prefix, file: `${base}.mp4` };
             if (v.item.video) {
                 const url = v.item.download || v.item.video;
                 const m = String(url).match(/\.(webm|mp4)(?:$|\?)/i);
-                return { ...v, source: 'animethemes', url, file: `${base}.${m ? m[1].toLowerCase() : 'webm'}` };
+                return { ...v, source: 'animethemes', url, base, prefix, file: `${base}.${m ? m[1].toLowerCase() : 'webm'}` };
             }
-            const link = youtubeLink(v.item.videoLink);
-            return {
-                ...v,
-                source: 'youtube',
-                url: link || `ytsearch1:${youtubeQuery(v.item)}`,
-                base,
-                file: `${base}.mp4`,
-                searched: !link
-            };
+            return { ...v, source: 'buscar', url: '', base, prefix, file: `${base}.webm` };
         });
 }
 
@@ -1519,9 +1516,7 @@ async function downloadRankerVideos() {
     const list = all.filter(v => v.source === 'animethemes');
     const withoutVideo = all.length - list.length;
     if (!list.length) {
-        return offerVideoFallback(
-            `Ninguno tiene vídeo de AnimeThemes: el navegador no puede bajarlos de YouTube, pero el script sí (con yt-dlp).`
-        );
+        return offerVideoFallback(`Ninguno tiene vídeo de AnimeThemes que la app pueda bajar: hazlo con el script.`);
     }
     if (typeof window.showDirectoryPicker !== 'function') {
         return offerVideoFallback('Tu navegador no deja elegir una carpeta (hace falta Chrome o Edge de escritorio).');
@@ -1571,7 +1566,7 @@ async function downloadRankerVideos() {
             btn.textContent = '⬇️ Descargar vídeos';
         }
     }
-    const extra = withoutVideo ? ` ${withoutVideo} sin vídeo de AnimeThemes: bájalos de YouTube con el script de abajo.` : '';
+    const extra = withoutVideo ? ` ${withoutVideo} sin vídeo de AnimeThemes: bájalos con el script de abajo.` : '';
     if (failed.length) {
         toast(`${done} de ${list.length} vídeos guardados. Fallaron: ${failed.map(v => '#' + v.pos).join(', ')}.${extra}`, {
             type: 'error',
@@ -1580,9 +1575,9 @@ async function downloadRankerVideos() {
     } else {
         toast(`${done} vídeos guardados en la carpeta "${dir.name}".${extra}`, { type: 'success', duration: 8000 });
     }
-    // Los que solo están en YouTube: script con yt-dlp solo para esos, a la misma carpeta.
+    // El resto (sin vídeo de la API o con enlace de YouTube): script solo para esos, a la misma carpeta.
     if (withoutVideo) {
-        offerVideoFallback(`Faltan ${withoutVideo} que solo están en YouTube.`, { onlyYoutube: true, folder: dir.name });
+        offerVideoFallback(`Faltan ${withoutVideo}.`, { onlyYoutube: true, folder: dir.name });
     }
 }
 
@@ -1596,37 +1591,35 @@ function offerVideoFallback(reason, { onlyYoutube = false, folder = null } = {})
 function videoFallbackHTML() {
     if (!rankerVideoFallback || !state.result || rankerVideoFallback.key !== topIds().join('|')) return '';
     const all = fallbackDownloadList();
-    const yt = all.filter(v => v.source === 'youtube');
-    const ytHelp = yt.length
-        ? `
-            <p class="ranker-help">
-                El <strong>script de Windows</strong> busca primero estos ${yt.length} en la web de AnimeThemes (que sigue funcionando aunque su API no responda): vídeo limpio y en buena calidad.
-                Los que no encuentre, y los del script de Mac, se bajan de YouTube con <strong>yt-dlp</strong> (solo la primera vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code>; en Mac: <code>brew install yt-dlp</code>),
-                con el primer resultado de buscar «anime + opening/ending + canción + artista». Si quieres un vídeo concreto de YouTube, pega aquí su enlace (entonces no se busca en AnimeThemes):
-            </p>
-            <div class="ranker-links">${yt
+    const from = v =>
+        v.source === 'youtube' ? 'YouTube (tu enlace)' : v.source === 'animethemes' ? 'AnimeThemes' : 'se busca en AnimeThemes';
+    return `
+        <div class="ranker-fallback" id="ranker-video-fallback" role="region" aria-label="Descargar los vídeos con un script">
+            <p><strong>${esc(rankerVideoFallback.reason)}</strong> Descárgalos con el script (${all.length} vídeos, en una carpeta "${esc(fallbackFolderName())}" junto al archivo${rankerVideoFallback.folder ? ': guárdalo donde está esa carpeta para que vayan con los demás' : ''}).</p>
+            <ol class="ranker-steps">
+                <li><strong>Primero, AnimeThemes:</strong> descarga el script y ejecútalo. Baja de AnimeThemes todo lo que encuentre (el de Windows lo busca también en su web) y al final te dice qué puestos faltan.</li>
+                <li><strong>Después, los que falten:</strong> pega aquí el enlace de YouTube de cada puesto que faltó, vuelve a descargar el script y ejecútalo otra vez. Solo baja esos: los vídeos que ya están en la carpeta no se repiten (si uno está mal, bórralo de la carpeta y pega su enlace). Para YouTube hace falta <strong>yt-dlp</strong> (una vez, en PowerShell: <code>winget install --id yt-dlp.yt-dlp -e</code> y <code>winget install --id Gyan.FFmpeg</code>; en Mac: <code>brew install yt-dlp ffmpeg</code>).</li>
+            </ol>
+            <div class="ranker-links">${all
                 .map(
                     v => `
                 <label class="ranker-link">
-                    <span>#${v.pos} ${esc(v.item.label)}</span>
-                    <input type="url" inputmode="url" placeholder="Enlace de YouTube (opcional)" value="${esc(v.item.videoLink || '')}" onchange="setVideoLink(${jsArg(v.item.id)}, this.value)">
+                    <span>#${v.pos} ${esc(v.item.label)} <small>· ${from(v)}</small></span>
+                    <input type="url" inputmode="url" placeholder="Enlace de YouTube para el puesto ${v.pos}" value="${esc(v.item.videoLink || '')}" onchange="setVideoLink(${jsArg(v.item.id)}, this.value)">
+                    <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(youtubeQuery(v.item))}" target="_blank" rel="noopener">🔎 Buscar en YouTube</a>
                 </label>`
                 )
-                .join('')}</div>`
-        : '';
-    return `
-        <div class="ranker-fallback" id="ranker-video-fallback" role="region" aria-label="Descargar los vídeos con un script">
-            <p><strong>${esc(rankerVideoFallback.reason)}</strong> Descárgalos con uno de estos archivos (${all.length} vídeos, en una carpeta "${esc(fallbackFolderName())}" junto al archivo${rankerVideoFallback.folder ? ': guárdalo donde está esa carpeta para que vayan con los demás' : ''}):</p>
-            ${ytHelp}
+                .join('')}</div>
             <div class="ranker-final-actions">
-                <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('ps1')">🪟 Script para Windows</button>
+                <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('cmd')">🪟 Script para Windows</button>
                 <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('sh')">🍎 Script para Mac / Linux</button>
                 <button type="button" class="chip-btn accent-cyan" onclick="downloadVideoScript('txt')">📄 Lista de enlaces</button>
             </div>
             <ul class="ranker-fallback-help">
-                <li><strong>Windows:</strong> guarda el archivo en tu escritorio, clic derecho → <em>Ejecutar con PowerShell</em>.</li>
+                <li><strong>Windows:</strong> guarda el archivo en tu escritorio y ábrelo con <strong>doble clic</strong>. Si Windows avisa de que lo ha protegido: «Más información» → «Ejecutar de todas formas». Si lo guarda como «descargar-videos (1).cmd» da igual: vale cualquiera.
+                    <br>¿No se abre? Descarga <button type="button" class="link-btn" onclick="downloadVideoScript('ps1')">la versión .ps1</button> y, en una ventana de PowerShell, escribe <code>powershell -NoExit -ExecutionPolicy Bypass -File </code> (con un espacio al final), arrastra el archivo a la ventana y pulsa Intro.</li>
                 <li><strong>Mac / Linux:</strong> guárdalo en tu escritorio y en Terminal: <code>sh ~/Desktop/descargar-videos.sh</code></li>
-                <li><strong>Lista:</strong> un enlace por línea, para un gestor de descargas (las búsquedas de YouTube no se pueden bajar así).</li>
+                <li><strong>Lista:</strong> un enlace por línea para un gestor de descargas (solo los vídeos de AnimeThemes y tus enlaces).</li>
             </ul>
         </div>`;
 }
@@ -1636,7 +1629,7 @@ function videoFallbackHTML() {
 // guardó desde el navegador (en la carpeta elegida, para que vayan juntos).
 function fallbackDownloadList() {
     const all = rankerDownloadList();
-    return rankerVideoFallback && rankerVideoFallback.onlyYoutube ? all.filter(v => v.source === 'youtube') : all;
+    return rankerVideoFallback && rankerVideoFallback.onlyYoutube ? all.filter(v => v.source !== 'animethemes') : all;
 }
 
 function fallbackFolderName() {
@@ -1651,7 +1644,7 @@ function fallbackFolderName() {
 // en el ordenador: prueba el slug deducido del título y, si no, recorre los
 // animes de la temporada del ranking (y la anterior) hasta dar con el ID.
 // Elige el vídeo sin texto encima, sin créditos y de más resolución, y lo baja
-// de v.animethemes.moe. Si no lo encuentra, se usa YouTube (yt-dlp).
+// de v.animethemes.moe. Si no lo encuentra, lo apunta en «faltan».
 // Compatible con Windows PowerShell 5.1 (sin «${…}» para no chocar con JS).
 const ANIMETHEMES_WEB_PS1 = String.raw`
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -1768,77 +1761,123 @@ function buildVideoScript(kind) {
     const needsYt = list.some(v => v.source === 'youtube');
     // yt-dlp: hasta 1080p, unido en MP4 (necesita FFmpeg, el mismo del montaje).
     const ytArgs = '--no-playlist -f "bv*[height<=1080]+ba/b[height<=1080]/b" --merge-output-format mp4';
+    const missingLabel = v => `#${v.pos} ${v.item.label}${v.item.song ? ` «${v.item.song}»` : ''}`;
+    const tip =
+        'Pega en la app el enlace de YouTube de cada uno, vuelve a descargar el script y ejecútalo: los que ya están no se repiten.';
     if (kind === 'txt') {
         return (
             list
-                .map(v =>
-                    v.source === 'youtube' && v.searched
-                        ? `https://www.youtube.com/results?search_query=${encodeURIComponent(youtubeQuery(v.item))}`
-                        : v.url
-                )
+                .filter(v => v.url)
+                .map(v => v.url)
                 .join('\n') + '\n'
         );
     }
-    if (kind === 'ps1') {
+    if (kind === 'ps1' || kind === 'cmd') {
         const q = t => `'${String(t).replace(/'/g, "''")}'`;
-        // Solo con ID de AniList y sin enlace de YouTube elegido a mano.
-        const viaWeb = v => v.source === 'youtube' && v.searched && v.item.anilistId;
+        // La web de AnimeThemes, para los que no tienen vídeo de la API ni enlace (con ID de AniList).
+        const viaWeb = v => v.source === 'buscar' && v.item.anilistId;
         const useWeb = list.some(viaWeb);
         const webCall = v => {
             const tipo = /^ED/i.test(v.item.slug || '') || (!v.item.slug && rankerKind() === 'ED') ? 'ED' : 'OP';
             const num = (String(v.item.slug || '').match(/\d+/) || ['1'])[0];
-            return `AT-Web ${Number(v.item.anilistId)} ${q(tipo)} ${Number(num)} ${q(v.item.song || '')} ${q(animethemesSlugGuess(v.item.anime))} (Join-Path $dir ${q(v.base + '.webm')})`;
+            return `AT-Web ${Number(v.item.anilistId)} ${q(tipo)} ${Number(num)} ${q(v.item.song || '')} ${q(animethemesSlugGuess(v.item.anime))} (Join-Path $dir ${q(v.file)})`;
         };
-        const ytCmd = (v, i) =>
-            `if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { Write-Host "   YouTube"; yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { Write-Host "Fallo: ${v.pos}" } } else { Write-Host "Sin yt-dlp: ${v.pos}" }`;
-        return [
+        const falta = v => `[void]$Faltan.Add(${q(missingLabel(v))})`;
+        const line = (v, i) => {
+            const head = `Write-Host "${i + 1}/${list.length}"; if (Ya-Esta ${q(v.prefix)}) { Write-Host "   Ya está" } else `;
+            if (v.source === 'youtube') {
+                return `${head}{ if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { Write-Host "   YouTube"; yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { ${falta(v)} } } else { ${falta(v)} } }`;
+            }
+            if (v.source === 'animethemes') {
+                const out = `(Join-Path $dir ${q(v.file)})`;
+                return `${head}{ try { Invoke-WebRequest -UseBasicParsing -Uri ${q(v.url)} -OutFile ${out}; Write-Host "   AnimeThemes" } catch { Remove-Item -LiteralPath ${out} -ErrorAction SilentlyContinue; ${falta(v)} } }`;
+            }
+            return viaWeb(v) ? `${head}{ if (-not (${webCall(v)})) { ${falta(v)} } }` : `${head}{ ${falta(v)} }`;
+        };
+        const body = [
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
+            '# Se puede ejecutar varias veces: los puestos que ya tienen vídeo en la carpeta se saltan.',
             '$ErrorActionPreference = "Continue"',
             '$ProgressPreference = "SilentlyContinue"',
-            `$dir = Join-Path $PSScriptRoot ${q(folder)}`,
+            '$base = if ($env:OTAKU_SCRIPT) { Split-Path -Parent $env:OTAKU_SCRIPT } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }',
+            `$dir = Join-Path $base ${q(folder)}`,
             'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
+            '$Faltan = New-Object System.Collections.ArrayList',
+            '# ¿Ya hay un vídeo completo de ese puesto («07 - …»)? (no cuenta lo que yt-dlp deja a medias)',
+            'function Ya-Esta([string]$Puesto) {',
+            "    return [bool](Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($Puesto + ' - ') -and $_.Length -gt 0 -and $_.Extension -match '^\\.(webm|mp4|mkv)$' -and $_.Name -notmatch '\\.(f\\d+|temp)\\.' })",
+            '}',
             ...(needsYt
                 ? [
                       'if (-not (Get-Command yt-dlp -ErrorAction SilentlyContinue)) {',
-                      '    Write-Host "Falta yt-dlp para los vídeos que no estén en AnimeThemes. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
+                      '    Write-Host "Falta yt-dlp para tus enlaces de YouTube. Instálalo con:  winget install --id yt-dlp.yt-dlp -e  (y FFmpeg: winget install --id Gyan.FFmpeg)"',
                       '    Write-Host "Después cierra esta ventana y vuelve a ejecutar el script."',
                       '}'
                   ]
                 : []),
             ...(useWeb ? [`$Temporadas = @(${animethemesWebSeasons().map(q).join(', ')})`, ...ANIMETHEMES_WEB_PS1.trim().split('\n')] : []),
-            ...list.map((v, i) =>
-                v.source === 'animethemes'
-                    ? `Write-Host "${i + 1}/${list.length}"; try { Invoke-WebRequest -Uri ${q(v.url)} -OutFile (Join-Path $dir ${q(v.file)}) } catch { Write-Host "Fallo: ${v.pos}" }`
-                    : viaWeb(v)
-                      ? `Write-Host "${i + 1}/${list.length}"; if (-not (${webCall(v)})) { ${ytCmd(v, i)} }`
-                      : `Write-Host "${i + 1}/${list.length} (YouTube)"; ${ytCmd(v, i)}`
-            ),
-            'Write-Host "Listo: $dir"',
+            ...list.map(line),
+            'Write-Host ""',
+            'if ($Faltan.Count -gt 0) {',
+            '    Write-Host ("Faltan " + $Faltan.Count + ":") -ForegroundColor Yellow',
+            '    foreach ($f in $Faltan) { Write-Host ("   " + $f) -ForegroundColor Yellow }',
+            `    Write-Host ${q(tip)}`,
+            '} else {',
+            '    Write-Host "Están todos."',
+            '}',
+            'Write-Host "Carpeta: $dir"',
             'Read-Host "Pulsa Intro para cerrar"'
+        ];
+        if (kind === 'ps1') return body.join('\r\n');
+        // .cmd: se abre con doble clic. La cabecera la lee cmd (lanza PowerShell
+        // sin el bloqueo de scripts descargados) y PowerShell la toma por un
+        // comentario <# … #>; después ejecuta el resto del propio archivo.
+        return [
+            '<# : OTAKU HUB',
+            '@echo off',
+            'set "OTAKU_SCRIPT=%~f0"',
+            'powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ([IO.File]::ReadAllText($env:OTAKU_SCRIPT, [Text.Encoding]::UTF8))"',
+            'if errorlevel 1 pause',
+            'exit /b',
+            '#>',
+            ...body
         ].join('\r\n');
     }
     const q = t => `'${String(t).replace(/'/g, "'\\''")}'`;
+    const out = v => q(folder + '/' + v.file);
     return (
         [
             '#!/bin/sh',
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
+            '# Se puede ejecutar varias veces: los puestos que ya tienen vídeo en la carpeta se saltan.',
             'cd "$(dirname "$0")" || exit 1',
-            `mkdir -p ${q(folder)}`,
+            `DIR=${q(folder)}`,
+            'mkdir -p "$DIR"',
+            'FALTAN=""',
+            'ya() { for f in "$DIR/$1 - "*; do case "$f" in *.f[0-9]*.*|*.temp.*|*.part|*.ytdl) ;; *.webm|*.mp4|*.mkv) [ -s "$f" ] && return 0 ;; esac; done; return 1; }',
+            'falta() { FALTAN="$FALTAN\\n   $1"; }',
             ...(needsYt
-                ? ["command -v yt-dlp >/dev/null 2>&1 || echo 'Falta yt-dlp para los vídeos de YouTube (Mac: brew install yt-dlp ffmpeg).'"]
+                ? [
+                      "command -v yt-dlp >/dev/null 2>&1 || echo 'Falta yt-dlp para tus enlaces de YouTube (Mac: brew install yt-dlp ffmpeg).'"
+                  ]
                 : []),
-            ...list.map((v, i) =>
-                v.source === 'animethemes'
-                    ? `echo '${i + 1}/${list.length}'; curl -L --fail -o ${q(folder + '/' + v.file)} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
-                    : `echo '${i + 1}/${list.length} (YouTube)'; yt-dlp ${ytArgs} -o ${q(folder + '/' + v.base + '.%(ext)s')} ${q(v.url)} || echo 'Fallo: ${v.pos}'`
-            ),
-            `echo ${q('Listo: ' + folder)}`
+            ...list.map((v, i) => {
+                const head = `echo '${i + 1}/${list.length}'; if ya ${q(v.prefix)}; then echo '   Ya está'; else `;
+                const miss = `falta ${q(missingLabel(v))}`;
+                if (v.source === 'youtube')
+                    return `${head}yt-dlp ${ytArgs} -o ${q(folder + '/' + v.base + '.%(ext)s')} ${q(v.url)} || ${miss}; fi`;
+                if (v.source === 'animethemes')
+                    return `${head}curl -L --fail -o ${out(v)} ${q(v.url)} || { rm -f ${out(v)}; ${miss}; }; fi`;
+                return `${head}${miss}; fi`;
+            }),
+            `if [ -n "$FALTAN" ]; then printf 'Faltan:%b\\n' "$FALTAN"; echo ${q(tip)}; else echo 'Están todos.'; fi`,
+            `echo ${q('Carpeta: ' + folder)}`
         ].join('\n') + '\n'
     );
 }
 
 function downloadVideoScript(kind) {
-    const names = { ps1: 'descargar-videos.ps1', sh: 'descargar-videos.sh', txt: 'enlaces-videos.txt' };
+    const names = { cmd: 'descargar-videos.cmd', ps1: 'descargar-videos.ps1', sh: 'descargar-videos.sh', txt: 'enlaces-videos.txt' };
     // PowerShell 5 lee bien tildes y japonés solo si el archivo lleva BOM UTF-8.
     const content = (kind === 'ps1' ? '\ufeff' : '') + buildVideoScript(kind);
     const a = document.createElement('a');

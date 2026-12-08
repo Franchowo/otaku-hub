@@ -3550,7 +3550,7 @@ textarea {
 }
 .ranker-link {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
     gap: var(--space-2);
     align-items: center;
     font-size: 0.85rem;
@@ -3559,6 +3559,29 @@ textarea {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.ranker-link small {
+    color: var(--text-muted);
+}
+.ranker-link a {
+    color: var(--neon-cyan);
+    white-space: nowrap;
+}
+.ranker-steps {
+    margin: var(--space-2) 0;
+    padding-left: 1.4em;
+    display: grid;
+    gap: var(--space-2);
+    font-size: 0.9rem;
+}
+.link-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--neon-cyan);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
 }
 @media (max-width: 600px) {
     .ranker-link {
