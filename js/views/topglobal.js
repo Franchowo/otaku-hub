@@ -460,7 +460,7 @@ async function detectTopGlobal(onlyPending = true) {
         topgBusy = false;
         renderTopGlobal();
     }
-    topgFillSongs(true);
+    topgFillSongs(true, true);
 }
 
 // Búsqueda a mano para un puesto (por si se equivocó o no lo encontró).
@@ -824,9 +824,21 @@ async function topgLoadMal(row) {
 // vacía, se pone el primer opening.
 async function topgLoadSongs(i, withMal = false, silent = false) {
     const row = topG.rows[i];
-    if (!row || !row.root || topgNoMedia(row)) return true;
+    if (!row || !row.root) return true;
     const btn = document.querySelector(`#topg-songs-${i} button`);
     if (btn && !silent) btn.textContent = 'Buscando…';
+    if (topgNoMedia(row)) {
+        // Le falta la ficha (AniList cortó al detectar): se pide ahora.
+        try {
+            await topgWalk([row], () => {});
+        } catch (e) {
+            if (!silent) {
+                toast('AniList no responde; prueba en un minuto.', { type: 'error' });
+                renderTopGlobal();
+            }
+            return false;
+        }
+    }
     row.songs = row.songs || [];
     const anisonOk = await topgLoadAnison(row);
     let malOk = true;
@@ -848,8 +860,11 @@ async function topgLoadSongs(i, withMal = false, silent = false) {
 
 // Rellena la lista de canciones de todos los puestos que aún no la tienen.
 let topgJikanDown = false; // Jikan falló en esta tanda: no se insiste en cada puesto
-async function topgFillSongs(auto = false) {
-    if (topgSongsBusy) return;
+async function topgFillSongs(auto = false, afterDetect = false) {
+    if (topgSongsBusy || topgBusy) return;
+    // Sin ficha no se saben sus temporadas: primero se piden (la detección
+    // vuelve a llamar aquí al terminar).
+    if (!afterDetect && topG.rows.some(r => r.status === 'pending' || topgNoMedia(r))) return detectTopGlobal(true);
     const todo = topG.rows.map((r, i) => i).filter(i => topG.rows[i].root && !topgNoMedia(topG.rows[i]) && !topG.rows[i].songsDone);
     if (!todo.length) return;
     topgSongsBusy = true;
