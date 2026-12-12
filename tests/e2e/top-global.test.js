@@ -404,6 +404,23 @@ const FAKE_PICKER = () => {
         colors.up.g > 50 && colors.down.r > 50 && colors.same.b > 50 && colors.new.o > 50 && colors.up.r < 5 && colors.down.g < 5,
         JSON.stringify(colors)
     );
+    // ===== Versión inicial: plantilla sin el cuadro del cambio =====
+    await page.check('#topgNoChanges');
+    const inicial = await page.evaluate(async () => {
+        const canvas = await topgDraw(document.createElement('canvas'), topG.rows[0], 1);
+        const d = canvas.getContext('2d').getImageData(1485, 92, 345, 75).data;
+        let opaque = 0;
+        for (let k = 3; k < d.length; k += 4) if (d[k] > 0) opaque++;
+        const pos = canvas.getContext('2d').getImageData(100, 100, 10, 10).data[3];
+        return { opaque, pos, saved: JSON.parse(localStorage.getItem('top_global_v1')).noChanges };
+    });
+    check(
+        'Versión inicial: la plantilla no tiene el cuadro del cambio de puesto (el resto sigue igual)',
+        inicial.opaque === 0 && inicial.pos === 255 && inicial.saved === true,
+        JSON.stringify(inicial)
+    );
+    check('Versión inicial: el resumen del montaje lo dice', (await page.textContent('#topgMontajeResumen')).includes('versión inicial'));
+    await page.uncheck('#topgNoChanges');
     const tpl = await page.evaluate(() => topgPlantillaRow(topG.rows[0]));
     check(
         'La ficha de la plantilla usa el nombre del CSV y la canción escrita',
