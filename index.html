@@ -963,6 +963,10 @@
                                 >Segundos por puesto
                                 <input type="number" id="topgSeconds" min="3" max="60" onchange="setTopgOption('seconds', this.value)"
                             /></label>
+                            <label title="Para la primera versión del top: plantilla sin el cuadro del cambio de puesto"
+                                ><input type="checkbox" id="topgNoChanges" onchange="setTopgNoChanges(this.checked)" /> Versión inicial (sin
+                                cambios de puesto)</label
+                            >
                             <button type="button" class="chip-btn accent-magenta" id="btn-topg-montaje" onclick="prepararTopgMontaje()">
                                 🎬 Preparar montaje
                             </button>

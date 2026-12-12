@@ -933,8 +933,10 @@ function topgPlantillaRow(row) {
     };
 }
 
+// Versión inicial (topG.noChanges): plantilla sin el cuadro del cambio de puesto.
 async function topgDraw(canvas, row, scale = 1) {
-    return drawPlantilla(canvas, topgPlantillaRow(row), scale, { template: 'general', badge: topgChange(row) });
+    const opts = topG.noChanges ? { template: 'general-sin-cambios' } : { template: 'general', badge: topgChange(row) };
+    return drawPlantilla(canvas, topgPlantillaRow(row), scale, opts);
 }
 
 async function topgPreview(i) {
@@ -1029,6 +1031,12 @@ function topgSeconds() {
 
 function setTopgOption(field, value) {
     topG[field] = value === '' ? '' : Number(value);
+    saveTopG();
+    renderTopGlobal();
+}
+
+function setTopgNoChanges(on) {
+    topG.noChanges = !!on;
     saveTopG();
     renderTopGlobal();
 }
@@ -1433,7 +1441,9 @@ function renderTopGlobal() {
     countInput.max = Math.max(0, ...topG.rows.map(r => r.pos));
     countInput.value = count;
     document.getElementById('topgSeconds').value = topgSeconds();
+    const noChanges = document.getElementById('topgNoChanges');
+    if (noChanges) noChanges.checked = !!topG.noChanges;
     const total = Math.round(30 + count * topgSeconds() + topgSectionsFor(count).length * 3);
     document.getElementById('topgMontajeResumen').textContent =
-        `Del puesto ${count} al 1 · ${topgSeconds()} s por puesto · ${topgSectionsFor(count).length} cabeceras · unos ${Math.floor(total / 60)} min con la intro y el outro.`;
+        `Del puesto ${count} al 1 · ${topgSeconds()} s por puesto · ${topgSectionsFor(count).length} cabeceras · unos ${Math.floor(total / 60)} min con la intro y el outro${topG.noChanges ? ' · versión inicial, sin cambios de puesto' : ''}.`;
 }

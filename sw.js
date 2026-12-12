@@ -10,7 +10,7 @@
 // Si añades un archivo a la app, inclúyelo en APP_SHELL. CACHE_NAME no se
 // edita a mano: `npm run sw:version` lo calcula a partir del contenido
 // (las pruebas fallan si se te olvida).
-const CACHE_NAME = 'otaku-hub-3a5f82bb';
+const CACHE_NAME = 'otaku-hub-27b14305';
 const COVERS_CACHE = 'otaku-hub-covers';
 const RUNTIME_CACHE = 'otaku-hub-runtime';
 const MAX_COVERS = 800;
@@ -61,6 +61,7 @@ const APP_SHELL = [
     './assets/icons/icon-512.png',
     './assets/icons/icon-maskable-512.png',
     './assets/plantillas/general.png',
+    './assets/plantillas/general-sin-cambios.png',
     './assets/plantillas/winter.png',
     './assets/plantillas/spring.png',
     './assets/plantillas/summer.png',
