@@ -1154,6 +1154,7 @@ New-Item -ItemType Directory -Path $Tmp | Out-Null
 $mensaje = ''
 try {
     $partes = @((Join-Path $Tmp 'intro.mkv'))
+    Say 'Preparando la intro...'
     FF -i (Join-Path $Dir 'intro.mp4') -vf 'fps=30,format=yuv420p' -af 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' @Enc (Join-Path $Tmp 'intro.mkv')
     $L = $T + 0.5   # punto de corte entre bloques (dentro del puesto compartido)
     foreach ($sec in $Secciones) {
@@ -1195,8 +1196,10 @@ try {
         if ($items.Count -eq 0) { continue }
         # Bloques de hasta 10 que comparten el último puesto.
         $bloques = @(); $i = 0
+        $total = [math]::Max(1, [math]::Ceiling(($items.Count - 1) / $Bloque))
         do {
             $fin = [math]::Min($i + $Bloque, $items.Count - 1)
+            Say ('Juntando los puestos del ' + $sec.Nombre + ': bloque ' + ($bloques.Count + 1) + ' de ' + $total + ' (puestos ' + $items[$i].Pos + ' a ' + $items[$fin].Pos + ')... puede tardar unos minutos')
             $out = Join-Path $Tmp ($sec.Id + '-b' + $bloques.Count + '.mkv')
             Bloque @($items[$i..$fin]) $out
             $bloques += [pscustomobject]@{ File = $out; Count = ($fin - $i + 1) }
@@ -1219,13 +1222,16 @@ try {
                 $cat += '[v' + $b + '][a' + $b + ']'
             }
             $fc += $cat + 'concat=n=' + $bloques.Count + ':v=1:a=1[v][a]'
+            Say ('Uniendo los bloques del ' + $sec.Nombre + '...')
             FF @inputs -filter_complex $fc -map '[v]' -map '[a]' @Enc $secOut
         }
         $partes += $secOut
+        Say ($sec.Nombre + ' listo.')
     }
+    Say 'Preparando el outro...'
     FF -i (Join-Path $Dir 'outro.mp4') -vf 'fps=30,format=yuv420p' -af 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' @Enc (Join-Path $Tmp 'outro.mkv')
     $partes += (Join-Path $Tmp 'outro.mkv')
-    Say 'Uniendo intro, cabeceras, puestos y outro...'
+    Say 'Uniendo intro, cabeceras, puestos y outro: es lo más largo (puede tardar bastante). No cierres la ventana hasta que ponga «Listo».'
     $inputs = @(); $fc = ''; $pv = '0:v'; $pa = '0:a'; $acc = 0.0
     for ($k = 0; $k -lt $partes.Count; $k++) { $inputs += @('-i', $partes[$k]) }
     for ($k = 1; $k -lt $partes.Count; $k++) {
