@@ -438,7 +438,7 @@ const FAKE_PICKER = () => {
                 vids
             ) &&
             vids.includes("'https://youtu.be/sg123'") &&
-            vids.includes("if (Ya-Esta '006')"),
+            vids.includes("if (Ya-Esta '006' '006 - Inexistente - OP1')"),
         vids
             .split('\r\n')
             .filter(l => l.includes("Ya-Esta '001'"))

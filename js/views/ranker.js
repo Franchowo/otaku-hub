@@ -1855,7 +1855,7 @@ function buildVideoScript(kind, opts = {}) {
         // Cada puesto que falta va con su motivo («#7 Anime «canción» — motivo»).
         const falta = (v, why) => `[void]$Faltan.Add(${q(`${missingLabel(v)} — ${why}`)})`;
         const line = (v, i) => {
-            const head = `Write-Host "${i + 1}/${list.length}"; if (Ya-Esta ${q(v.prefix)}) { Write-Host "   Ya está" } else `;
+            const head = `Write-Host "${i + 1}/${list.length}"; if (Ya-Esta ${q(v.prefix)} ${q(v.base)}) { Write-Host "   Ya está" } else `;
             if (v.source === 'youtube') {
                 return `${head}{ if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { Write-Host "   YouTube"; yt-dlp ${ytArgs} -o (Join-Path $dir ${q(v.base + '.%(ext)s')}) ${q(v.url)}; if ($LASTEXITCODE -ne 0) { ${falta(v, MISSING_WHY.ytFailed)} } } else { ${falta(v, MISSING_WHY.noYtDlp)} } }`;
             }
@@ -1869,16 +1869,26 @@ function buildVideoScript(kind, opts = {}) {
         };
         const body = [
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
-            '# Se puede ejecutar varias veces: los puestos que ya tienen vídeo en la carpeta se saltan.',
+            '# Se puede ejecutar varias veces: los puestos que ya tienen su vídeo en la carpeta se saltan.',
+            '# Si en un puesto has elegido otro opening, el vídeo anterior pasa a la carpeta «cambiados».',
             '$ErrorActionPreference = "Continue"',
             '$ProgressPreference = "SilentlyContinue"',
             '$base = if ($env:OTAKU_SCRIPT) { Split-Path -Parent $env:OTAKU_SCRIPT } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }',
             `$dir = Join-Path $base ${q(folder)}`,
             'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
             '$Faltan = New-Object System.Collections.ArrayList',
-            '# ¿Ya hay un vídeo completo de ese puesto («07 - …»)? (no cuenta lo que yt-dlp deja a medias)',
-            'function Ya-Esta([string]$Puesto) {',
-            "    return [bool](Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($Puesto + ' - ') -and $_.Length -gt 0 -and $_.Extension -match '^\\.(webm|mp4|mkv)$' -and $_.Name -notmatch '\\.(f\\d+|temp)\\.' })",
+            '# ¿Ya está el vídeo de ese puesto («07 - …») con el opening elegido? (no cuenta lo que yt-dlp deja a medias)',
+            '# Si el que hay es de otro opening, se aparta a «cambiados» (el montaje cogería cualquiera con ese número).',
+            'function Ya-Esta([string]$Puesto, [string]$Nombre) {',
+            "    $hay = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($Puesto + ' - ') -and $_.Length -gt 0 -and $_.Extension -match '^\\.(webm|mp4|mkv)$' -and $_.Name -notmatch '\\.(f\\d+|temp)\\.' })",
+            "    if (@($hay | Where-Object { $_.Name.StartsWith($Nombre + '.') }).Count -gt 0) { return $true }",
+            '    foreach ($f in $hay) {',
+            "        $otra = Join-Path $dir 'cambiados'",
+            '        New-Item -ItemType Directory -Force -Path $otra | Out-Null',
+            '        Move-Item -LiteralPath $f.FullName -Destination (Join-Path $otra $f.Name) -Force',
+            "        Write-Host ('   Has elegido otro opening: «' + $f.Name + '» pasa a la carpeta cambiados')",
+            '    }',
+            '    return $false',
             '}',
             ...(needsYt
                 ? [
@@ -1918,12 +1928,13 @@ function buildVideoScript(kind, opts = {}) {
         [
             '#!/bin/sh',
             '# OTAKU HUB: descarga los vídeos de tu ranking en una carpeta junto a este archivo.',
-            '# Se puede ejecutar varias veces: los puestos que ya tienen vídeo en la carpeta se saltan.',
+            '# Se puede ejecutar varias veces: los puestos que ya tienen su vídeo en la carpeta se saltan.',
+            '# Si en un puesto has elegido otro opening, el vídeo anterior pasa a la carpeta «cambiados».',
             'cd "$(dirname "$0")" || exit 1',
             `DIR=${q(folder)}`,
             'mkdir -p "$DIR"',
             'FALTAN=""',
-            'ya() { for f in "$DIR/$1 - "*; do case "$f" in *.f[0-9]*.*|*.temp.*|*.part|*.ytdl) ;; *.webm|*.mp4|*.mkv) [ -s "$f" ] && return 0 ;; esac; done; return 1; }',
+            'ya() { r=1; for f in "$DIR/$1 - "*; do case "$f" in *.f[0-9]*.*|*.temp.*|*.part|*.ytdl) ;; *.webm|*.mp4|*.mkv) [ -s "$f" ] || continue; case "$f" in "$DIR/$2".*) r=0 ;; *) mkdir -p "$DIR/cambiados"; mv -f "$f" "$DIR/cambiados/"; echo "   Has elegido otro opening: ${f##*/} pasa a la carpeta cambiados" ;; esac ;; esac; done; return $r; }',
             'falta() { FALTAN="$FALTAN\\n   $1"; }',
             ...(needsYt
                 ? [
@@ -1931,7 +1942,7 @@ function buildVideoScript(kind, opts = {}) {
                   ]
                 : []),
             ...list.map((v, i) => {
-                const head = `echo '${i + 1}/${list.length}'; if ya ${q(v.prefix)}; then echo '   Ya está'; else `;
+                const head = `echo '${i + 1}/${list.length}'; if ya ${q(v.prefix)} ${q(v.base)}; then echo '   Ya está'; else `;
                 const miss = why => `falta ${q(`${missingLabel(v)} — ${why}`)}`;
                 if (v.source === 'youtube')
                     return `${head}yt-dlp ${ytArgs} -o ${q(folder + '/' + v.base + '.%(ext)s')} ${q(v.url)} || ${miss(MISSING_WHY.ytFailed)}; fi`;
