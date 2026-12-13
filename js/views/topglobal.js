@@ -935,9 +935,10 @@ function topgPlantillaRow(row) {
     };
 }
 
-// Versión inicial (topG.noChanges): plantilla sin el cuadro del cambio de puesto.
+// Versión inicial (topG.noChanges): plantilla sin el cuadro del cambio de puesto
+// y sin nada escrito en su lugar (ni la temporada de la vista Plantillas).
 async function topgDraw(canvas, row, scale = 1) {
-    const opts = topG.noChanges ? { template: 'general-sin-cambios' } : { template: 'general', badge: topgChange(row) };
+    const opts = topG.noChanges ? { template: 'general-sin-cambios', noSeason: true } : { template: 'general', badge: topgChange(row) };
     return drawPlantilla(canvas, topgPlantillaRow(row), scale, opts);
 }
 

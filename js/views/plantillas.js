@@ -377,6 +377,7 @@ function plantillaCardLines(row) {
 
 // opts.template: otra plantilla que la elegida aquí (el Top global usa la negra).
 // opts.badge: { kind: 'up'|'down'|'same'|'new', n, prev } en vez de TEMPORADA AÑO.
+// opts.noSeason: sin TEMPORADA AÑO ni cuadro (la versión inicial del Top global).
 async function drawPlantilla(canvas, row, scale = 1, opts = {}) {
     const ctx = canvas.getContext('2d');
     canvas.width = Math.round(PLANTILLA_W * scale);
@@ -419,7 +420,7 @@ async function drawPlantilla(canvas, row, scale = 1, opts = {}) {
     if (row.song) {
         plantillaText(ctx, row.song, { x: L.song.x + 26, y: L.song.y + L.song.h / 2 + 1, maxW: L.song.w - 52, size: 24, weight: 600 });
     }
-    const season = opts.badge ? '' : plantillaSeasonLabel(row);
+    const season = opts.badge || opts.noSeason ? '' : plantillaSeasonLabel(row);
     if (opts.badge) drawPlantillaBadge(ctx, opts.badge, L.season);
     if (season) {
         plantillaText(ctx, season, {
