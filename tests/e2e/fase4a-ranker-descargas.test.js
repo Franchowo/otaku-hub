@@ -184,7 +184,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         'Ese script no vuelve a bajar los de AnimeThemes ni busca en YouTube a ciegas: lo apunta en «faltan»',
         !restPs1.includes('Invoke-WebRequest -UseBasicParsing -Uri') &&
             !restPs1.includes('ytsearch') &&
-            restPs1.includes("if (Ya-Esta '02') { Write-Host \"   Ya está\" } else { [void]$Faltan.Add('#2 ") &&
+            /if \(Ya-Esta '02' '02 - [^']+'\) \{ Write-Host " {3}Ya está" \} else \{ \[void\]\$Faltan\.Add\('#2 /.test(restPs1) &&
             restPs1.includes('Pega en la app el enlace de YouTube'),
         restPs1
             .split('\r\n')
@@ -196,7 +196,9 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     const linkPs1 = await page.evaluate(() => buildVideoScript('ps1'));
     check(
         'Con su enlace pegado, ese puesto se baja de YouTube (si aún no está en la carpeta)',
-        linkPs1.includes('if (Ya-Esta \'02\') { Write-Host "   Ya está" } else { if (Get-Command yt-dlp') &&
+        linkPs1.includes(
+            "if (Ya-Esta '02' '02 - Solo YouTube - OP1 - Sin Vídeo') { Write-Host \"   Ya está\" } else { if (Get-Command yt-dlp"
+        ) &&
             linkPs1.includes("-o (Join-Path $dir '02 - Solo YouTube - OP1 - Sin Vídeo.%(ext)s') 'https://youtu.be/xyz'") &&
             linkPs1.includes('winget install --id yt-dlp.yt-dlp -e')
     );
@@ -265,7 +267,7 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     check(
         "Script de Windows: comillas escapadas (JoJo's) y salta los puestos que ya están",
         cmd.text.includes("-OutFile (Join-Path $dir '03 - JoJo''s Bizarre Adventure - OP2 - Bloody Stream.webm')") &&
-            cmd.text.includes("if (Ya-Esta '03')")
+            cmd.text.includes("if (Ya-Esta '03' '03 - JoJo''s Bizarre Adventure - OP2 - Bloody Stream')")
     );
     const ps1 = await grab('la versión .ps1');
     check(
@@ -301,7 +303,9 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
     fs.writeFileSync(path.join(tmp, 'descargar-videos.sh'), runnable);
     const { execFileSync } = require('child_process');
     let shOk = false,
-        again = '';
+        again = '',
+        changed = '',
+        changedOk = false;
     const runSh = () =>
         new Promise((resolve, reject) => {
             require('child_process').execFile('sh', [path.join(tmp, 'descargar-videos.sh')], (err, out) =>
@@ -316,6 +320,15 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
             fs.existsSync(path.join(outDir, "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm")) &&
             first.includes('Faltan:\n   #2 ');
         again = await runSh();
+        // Un vídeo de otro opening en el puesto 3 (elegido antes): se aparta y se baja el bueno.
+        const good = "03 - JoJo's Bizarre Adventure - OP2 - Bloody Stream.webm";
+        fs.renameSync(path.join(outDir, good), path.join(outDir, "03 - JoJo's Bizarre Adventure - OP1 - Sono Chi no Sadame.webm"));
+        changed = await runSh();
+        changedOk =
+            fs.existsSync(path.join(outDir, good)) &&
+            fs.existsSync(path.join(outDir, 'cambiados', "03 - JoJo's Bizarre Adventure - OP1 - Sono Chi no Sadame.webm")) &&
+            fs.readdirSync(outDir).filter(f => f.startsWith('03 - ')).length === 1 &&
+            (changed.match(/Ya está/g) || []).length === 2;
     } catch (e) {
         results.push(`❌ sh: ${e.message}`);
     }
@@ -324,6 +337,11 @@ async function newPage(browser, { picker = true, videos = 'ok' } = {}) {
         'Al ejecutarlo otra vez no repite los que ya están',
         (again.match(/Ya está/g) || []).length === 3 && again.includes('Faltan:\n   #2 '),
         again.replace(/\n/g, ' / ')
+    );
+    check(
+        'Si en un puesto hay un vídeo de otro opening, lo aparta a «cambiados» y baja el elegido',
+        changedOk,
+        changed.replace(/\n/g, ' / ')
     );
     execFileSync('rm', ['-rf', tmp]);
     await context.close();
