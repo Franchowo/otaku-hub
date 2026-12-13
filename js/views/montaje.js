@@ -295,7 +295,7 @@ function renderMontaje() {
     count.max = plantillasTopCount();
     count.value = cfg.count;
     seconds.value = cfg.seconds;
-    const total = Math.round(15 + cfg.rows.length * cfg.seconds + 15);
+    const total = Math.round(5 + cfg.rows.length * cfg.seconds + 15); // intro 5 s, outro 15 s
     document.getElementById('montajeResumen').textContent =
         `Del puesto ${cfg.count} al 1 · ${cfg.seconds} s por puesto · unos ${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s con la intro y el outro.`;
 }
