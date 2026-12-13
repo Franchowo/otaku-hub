@@ -903,6 +903,8 @@ function topgPickSong(i, k) {
     const t = row.songs && row.songs[Number(k)];
     if (!t) return;
     row.songText = t.text;
+    // El opening de AnimeThemes sigue a la canción elegida (si está cargado).
+    if (row.themes) row.theme = topgChosenOpening(row).theme;
     saveTopG();
     renderTopGlobal();
 }
@@ -981,22 +983,42 @@ async function topgHeaderBlob(sec) {
 }
 
 // --- Vídeos: el mismo script de dos fases del ranker ---
+// El opening que se baja es el de la canción elegida en el puesto. El de
+// AnimeThemes solo vale si es esa canción (o si no hay canción); si no, se
+// busca el de AnimeThemes que coincida y, si no está cargado, el script lo
+// busca en su web con la temporada, el número y el título de esa canción.
+function topgChosenOpening(row) {
+    const songText = String(row.songText || '').trim();
+    const picked = songText ? (row.songs || []).find(t => t.text === songText) || null : null;
+    const parsed = !picked && songText ? parseMalTheme(songText) : null;
+    const title = picked ? picked.song : parsed ? parsed.song : '';
+    const media = picked ? topgSummary(row).all.find(m => m.t === picked.entry) || null : null;
+    if (!title) return { theme: row.theme || null, song: row.theme ? row.theme.song : '', media };
+    const themes = row.themes || (row.theme ? [row.theme] : []);
+    const sameEntry = media ? themes.filter(t => t.anilistId === media.id) : [];
+    const theme = matchTheme(sameEntry, title) || matchTheme(themes, title);
+    if (theme) return { theme, song: title, media };
+    return { theme: null, song: title, media, slug: picked ? `${picked.kind || 'OP'}${picked.n || 1}` : 'OP1' };
+}
+
 function topgDownloadList() {
     const width = topgPad();
     return topG.rows
         .filter(r => r.pos <= topgCount())
         .map(r => {
-            const t = r.theme || null;
+            const chosen = topgChosenOpening(r);
+            const t = chosen.theme;
             const s = topgSummary(r);
-            const first = s.main[0] || topG.media[r.root] || null;
-            const parts = [String(r.pos).padStart(width, '0'), r.name, t ? t.slug : 'OP', t ? t.song : ''].filter(Boolean);
+            const first = chosen.media || s.main[0] || topG.media[r.root] || null;
+            const slug = t ? t.slug : chosen.slug || 'OP1';
+            const parts = [String(r.pos).padStart(width, '0'), r.name, slug, chosen.song].filter(Boolean);
             const base = safeFileName(parts.join(' - '));
             const prefix = String(r.pos).padStart(width, '0');
             const item = {
                 label: r.name,
                 anime: r.name,
-                song: t ? t.song : '',
-                slug: t ? t.slug : 'OP1',
+                song: t ? t.song : chosen.song,
+                slug,
                 anilistId: t ? t.anilistId : first ? first.id : null,
                 atTitle: first ? first.t : r.name,
                 atSeason: first && first.sy && first.s ? `${first.sy}/${first.s.toLowerCase()}` : ''
@@ -1443,7 +1465,7 @@ function renderTopGlobal() {
     document.getElementById('topgSeconds').value = topgSeconds();
     const noChanges = document.getElementById('topgNoChanges');
     if (noChanges) noChanges.checked = !!topG.noChanges;
-    const total = Math.round(30 + count * topgSeconds() + topgSectionsFor(count).length * 3);
+    const total = Math.round(20 + count * topgSeconds() + topgSectionsFor(count).length * 3);
     document.getElementById('topgMontajeResumen').textContent =
         `Del puesto ${count} al 1 · ${topgSeconds()} s por puesto · ${topgSectionsFor(count).length} cabeceras · unos ${Math.floor(total / 60)} min con la intro y el outro${topG.noChanges ? ' · versión inicial, sin cambios de puesto' : ''}.`;
 }

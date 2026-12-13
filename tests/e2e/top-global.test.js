@@ -434,7 +434,9 @@ const FAKE_PICKER = () => {
         vids.startsWith('<# : OTAKU HUB') &&
             vids.includes("$dir = Join-Path $base 'Top global 2026'") &&
             vids.includes('$Temporadas = @()') &&
-            /AT-Web 101 'OP' 1 '' 'made_in_abyss' \(Join-Path \$dir '001 - Made in Abyss - OP\.webm'\) '2017\/spring'/.test(vids) &&
+            /AT-Web 101 'OP' 1 'Deep in Abyss' 'made_in_abyss' \(Join-Path \$dir '001 - Made in Abyss - OP1 - Deep in Abyss\.webm'\) '2017\/spring'/.test(
+                vids
+            ) &&
             vids.includes("'https://youtu.be/sg123'") &&
             vids.includes("if (Ya-Esta '006')"),
         vids
@@ -442,6 +444,49 @@ const FAKE_PICKER = () => {
             .filter(l => l.includes("Ya-Esta '001'"))
             .join('')
             .slice(0, 300)
+    );
+
+    // La canción elegida manda: una de otra temporada se busca en esa temporada,
+    // aunque el opening de AnimeThemes cargado sea otro.
+    const elegido = await page.evaluate(() => {
+        const row = topG.rows[0];
+        const k = row.songs.findIndex(t => t.song === 'Katachi');
+        const media = topgSummary(row).all.find(m => m.t === row.songs[k].entry);
+        const prev = { theme: row.theme, themes: row.themes, songText: row.songText };
+        row.theme = {
+            anilistId: 101,
+            slug: 'OP1',
+            song: 'Deep in Abyss',
+            video: 'https://v.animethemes.moe/A-OP1.webm',
+            download: 'https://v.animethemes.moe/A-OP1.webm'
+        };
+        row.themes = null;
+        topgPickSong(0, k);
+        const sinTemas = topgDownloadList()[0];
+        row.themes = [
+            row.theme,
+            {
+                anilistId: media.id,
+                slug: 'OP1',
+                song: 'Katachi',
+                video: 'https://v.animethemes.moe/M-OP1.webm',
+                download: 'https://v.animethemes.moe/M-OP1-NC.webm'
+            }
+        ];
+        const conTemas = topgDownloadList()[0];
+        Object.assign(row, prev);
+        saveTopG();
+        return {
+            id: media.id,
+            sinTemas: [sinTemas.source, sinTemas.item.anilistId, sinTemas.item.song],
+            conTemas: [conTemas.source, conTemas.url]
+        };
+    });
+    check(
+        'Script de vídeos: baja la canción elegida, no el primer opening de AnimeThemes',
+        elegido.sinTemas.join() === `buscar,${elegido.id},Katachi` &&
+            elegido.conTemas.join() === 'animethemes,https://v.animethemes.moe/M-OP1-NC.webm',
+        JSON.stringify(elegido)
     );
 
     // ===== Montaje =====

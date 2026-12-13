@@ -80,7 +80,8 @@ const server = http
             ],
             { stdio: ['pipe', 'inherit', 'inherit'] }
         );
-        for (let i = 0; i < 450; i++) {
+        const frames = (kind === 'intro' ? 5 : 15) * 30;
+        for (let i = 0; i < frames; i++) {
             const buf = await frame(i / 30);
             if (!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
         }

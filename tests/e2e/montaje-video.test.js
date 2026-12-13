@@ -228,17 +228,20 @@ function makeVideo(file, seconds, fuerte) {
                 'json',
                 path.join(ROOT, f)
             ]).toString();
-        const ok = ['assets/video/intro.mp4', 'assets/video/outro.mp4'].every(f => {
+        const ok = [
+            ['assets/video/intro.mp4', 5],
+            ['assets/video/outro.mp4', 15]
+        ].every(([f, secs]) => {
             const j = JSON.parse(info(f));
             const v = j.streams.find(s => s.codec_type === 'video');
             return (
                 v.width === 1920 &&
                 v.height === 1080 &&
                 j.streams.some(s => s.codec_type === 'audio') &&
-                Math.abs(Number(j.format.duration) - 15) < 0.2
+                Math.abs(Number(j.format.duration) - secs) < 0.2
             );
         });
-        check('Intro y outro: 15 s, 1920×1080 y con sonido', ok);
+        check('Intro de 5 s y outro de 15 s, 1920×1080 y con sonido', ok);
     }
 
     // ===== El script monta el vídeo de verdad =====

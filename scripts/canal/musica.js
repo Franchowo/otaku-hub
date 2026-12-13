@@ -1,9 +1,10 @@
-// Música original para la intro y el outro (chiptune kawaii), 15 s, WAV estéreo 44.1 kHz.
+// Música original para la intro (5 s) y el outro (15 s) (chiptune kawaii), WAV estéreo 44.1 kHz.
 // Uso: node musica.js intro|outro salida.wav
 const fs = require('fs');
 const [, , kind = 'intro', out = `${kind}.wav`] = process.argv;
+const intro = kind === 'intro';
 const SR = 44100,
-    DUR = 15,
+    DUR = intro ? 5 : 15,
     N = SR * DUR;
 const L = new Float32Array(N),
     R = new Float32Array(N);
@@ -34,7 +35,6 @@ const tri = f => t => 1 - 4 * Math.abs(((t * f + 0.25) % 1) - 0.5);
 const sine = f => t => Math.sin(2 * Math.PI * f * t);
 const decay = (fn, k) => t => fn(t) * Math.exp(-k * t);
 
-const intro = kind === 'intro';
 const BPM = intro ? 150 : 120,
     B = 60 / BPM;
 // Do mayor: C - G - Am - F
@@ -45,7 +45,7 @@ const CHORDS = [
     [53, 57, 60]
 ];
 const start = intro ? 0.8 : 0.4,
-    end = intro ? 13.6 : 12.8;
+    end = intro ? 3.6 : 12.8;
 
 // Brillo inicial (glissando ascendente)
 for (let i = 0; i < 12; i++) {
