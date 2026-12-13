@@ -407,7 +407,11 @@ const FAKE_PICKER = () => {
     // ===== Versión inicial: plantilla sin el cuadro del cambio =====
     await page.check('#topgNoChanges');
     const inicial = await page.evaluate(async () => {
+        // Con una temporada elegida en la vista Plantillas tampoco se escribe «FALL 2026» en el hueco.
+        const prevTpl = plantillas.template;
+        plantillas.template = 'fall';
         const canvas = await topgDraw(document.createElement('canvas'), topG.rows[0], 1);
+        plantillas.template = prevTpl;
         const d = canvas.getContext('2d').getImageData(1485, 92, 345, 75).data;
         let opaque = 0;
         for (let k = 3; k < d.length; k += 4) if (d[k] > 0) opaque++;
@@ -415,7 +419,7 @@ const FAKE_PICKER = () => {
         return { opaque, pos, saved: JSON.parse(localStorage.getItem('top_global_v1')).noChanges };
     });
     check(
-        'Versión inicial: la plantilla no tiene el cuadro del cambio de puesto (el resto sigue igual)',
+        'Versión inicial: la plantilla no tiene el cuadro del cambio de puesto ni texto en su lugar (el resto sigue igual)',
         inicial.opaque === 0 && inicial.pos === 255 && inicial.saved === true,
         JSON.stringify(inicial)
     );
